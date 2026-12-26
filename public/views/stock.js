@@ -1,0 +1,224 @@
+/** 종목 화면: 가격과 지표, 재무제표. 백테스트는 두 번째 탭이다. */
+
+import { loadChart, loadFinancials, loadProfile } from "../api.js";
+import { bars, candles, columns, layers, line, timeChart } from "../chart.js";
+import { card, choices, el, pending, staleNotice, table, termLabel, tile } from "../dom.js";
+import { amount, axisPrice, change, count, direction, number, percent, price, shortAmount, times } from "../format.js";
+import { rememberStock } from "../storage.js";
+import { backtestView } from "./backtest.js";
+
+const RANGES = [[63, "3개월"], [126, "6개월"], [252, "1년"], [756, "3년"], [Infinity, "10년"]];
+const DEFAULT_RANGE = 126;
+const RECENT_DAYS = 20;
+
+const SECTORS = {
+  Technology: "기술",
+  "Financial Services": "금융",
+  Healthcare: "헬스케어",
+  "Consumer Cyclical": "경기소비재",
+  "Consumer Defensive": "필수소비재",
+  Industrials: "산업재",
+  "Communication Services": "커뮤니케이션",
+  Energy: "에너지",
+  "Basic Materials": "소재",
+  "Real Estate": "부동산",
+  Utilities: "유틸리티",
+};
+
+export function stockView(symbol, tab) {
+  const chart = loadChart(symbol);
+  const profile = loadProfile(symbol);
+  profile.then(({ name, market }) => rememberStock({ symbol, name, market })).catch(() => undefined);
+
+  const isBacktest = tab === "backtest";
+  const tabLink = (href, text, selected) => el("a", { href, "aria-current": selected ? "page" : null }, text);
+  return el(
+    "div",
+    { class: "stack" },
+    pending(Promise.all([chart, profile]), ([prices, info]) => heading(symbol, prices, info)),
+    el(
+      "nav",
+      { class: "tabs", "aria-label": "종목 메뉴" },
+      tabLink(`#/stock/${symbol}`, "종목 정보", !isBacktest),
+      tabLink(`#/stock/${symbol}/backtest`, "백테스트", isBacktest),
+    ),
+    isBacktest ? backtestView(symbol, chart) : overview(symbol, chart, profile),
+  );
+}
+
+function heading(symbol, prices, info) {
+  const close = prices.close.at(-1);
+  const before = prices.close.at(-2);
+  const difference = close / before - 1;
+  const place = [info.market, symbol, SECTORS[info.sector] ?? info.sector, info.industry, info.is_etf && "ETF"];
+  return el(
+    "div",
+    { class: "heading" },
+    el("h1", {}, info.name),
+    el("p", { class: "note" }, place.filter(Boolean).join(" · ")),
+    el(
+      "p",
+      { class: "heading__price" },
+      el("strong", {}, price(close, prices.currency)),
+      el("span", { class: direction(difference) }, change(difference)),
+      el("small", {}, `${prices.dates.at(-1)} 종가`),
+    ),
+    staleNotice(prices.is_stale),
+  );
+}
+
+function overview(symbol, chart, profile) {
+  const financials = loadFinancials(symbol);
+  return el(
+    "div",
+    { class: "stack" },
+    card("가격과 기술적 지표", pending(chart, priceSection)),
+    card("투자 지표", pending(Promise.all([chart, profile, financials]), indicatorTiles)),
+    card("실적", pending(financials, financialSection)),
+    card("기업 소개", pending(profile, ({ summary }) => el("p", { class: "summary", lang: summary ? "en" : "ko" }, summary ?? "제공되는 소개가 없습니다."))),
+  );
+}
+
+/* ── 가격 ───────────────────────────────────────────────────── */
+
+function priceSection(data) {
+  const slot = el("div");
+  const show = (days) => slot.replaceChildren(...priceChart(slice(data, days)));
+  show(DEFAULT_RANGE);
+  return [choices("기간", RANGES, DEFAULT_RANGE, show), slot, recentTable(slice(data, RECENT_DAYS))];
+}
+
+function slice(data, days) {
+  const from = Math.max(0, data.dates.length - days);
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, Array.isArray(value) ? value.slice(from) : value]));
+}
+
+function priceChart(data) {
+  const { currency } = data;
+  const readout = el("dl", { class: "readout" });
+  const averages = [["ma20", "20일선"], ["ma60", "60일선"], ["ma120", "120일선"]];
+  const item = (name, value, key) => el("div", {}, el("dt", {}, key && el("i", { class: `key key--${key}` }), name), el("dd", {}, value));
+
+  const chart = timeChart({
+    dates: data.dates,
+    label: `${data.dates[0]}부터 ${data.dates.at(-1)}까지의 가격과 거래량, RSI, MACD. 방향키로 날짜를 옮길 수 있습니다.`,
+    panels: [
+      {
+        height: 260,
+        values: [data.high, data.low, ...averages.map(([key]) => data[key])],
+        format: (value) => axisPrice(value, currency),
+        draw: layers(candles(data), ...averages.map(([key]) => line(data[key], `line--${key}`))),
+      },
+      { title: "거래량", height: 56, values: [data.volume], includeZero: true, format: shortCount, draw: bars(data.volume, "volume") },
+      { title: "RSI", height: 80, range: [0, 100], ticks: [30, 70], format: count, draw: line(data.rsi, "line--main") },
+      {
+        title: "MACD",
+        height: 80,
+        values: [data.macd, data.macd_signal],
+        includeZero: true,
+        format: (value) => axisPrice(value, currency),
+        draw: layers(line(data.macd, "line--main"), line(data.macd_signal, "line--second")),
+      },
+    ],
+    onHover: (index) => {
+      const at = (key) => data[key][index];
+      readout.replaceChildren(
+        item("날짜", data.dates[index]),
+        item("시가", axisPrice(at("open"), currency)),
+        item("고가", axisPrice(at("high"), currency)),
+        item("저가", axisPrice(at("low"), currency)),
+        item("종가", axisPrice(at("close"), currency)),
+        item("거래량", count(at("volume"))),
+        ...averages.map(([key, name]) => item(name, at(key) === null ? "-" : axisPrice(at(key), currency), key)),
+        item("RSI", number(at("rsi")), "main"),
+        item("MACD", number(at("macd")), "main"),
+        item("시그널", number(at("macd_signal")), "second"),
+      );
+    },
+  });
+  return [
+    el("p", { class: "terms" }, termLabel("이동평균선"), termLabel("RSI"), termLabel("MACD")),
+    readout,
+    chart,
+  ];
+}
+
+function shortCount(value) {
+  if (value >= 1e8) return `${number(value / 1e8)}억`;
+  return value >= 1e4 ? `${count(value / 1e4)}만` : count(value);
+}
+
+function recentTable(data) {
+  const { currency } = data;
+  const rows = data.dates.map((date, index) => [
+    date,
+    ...["open", "high", "low", "close"].map((key) => axisPrice(data[key][index], currency)),
+    count(data.volume[index]),
+    number(data.rsi[index]),
+  ]);
+  return el(
+    "details",
+    {},
+    el("summary", {}, `최근 ${rows.length}일 표로 보기`),
+    table(["날짜", "시가", "고가", "저가", "종가", "거래량", "RSI"], rows.reverse()),
+  );
+}
+
+/* ── 투자 지표와 실적 ───────────────────────────────────────── */
+
+function indicatorTiles([prices, info, financials]) {
+  const latest = financials.quarterly.at(-1) ?? financials.annual.at(-1);
+  const range = `${axisPrice(prices.low_52w, prices.currency)} ~ ${axisPrice(prices.high_52w, prices.currency)}`;
+  const position = (prices.close.at(-1) - prices.low_52w) / (prices.high_52w - prices.low_52w);
+  return el(
+    "div",
+    { class: "tiles" },
+    tile(termLabel("시가총액"), amount(info.market_cap, info.currency)),
+    tile(termLabel("PER"), times(info.per)),
+    tile(termLabel("PBR"), times(info.pbr)),
+    tile(termLabel("ROE"), percent(info.roe)),
+    tile(termLabel("부채비율"), percent(debtRatio(latest)), latest && `${latest.period} 기준`),
+    tile(termLabel("배당수익률"), info.dividend_yield === null ? "-" : `${number(info.dividend_yield)}%`),
+    tile(termLabel("베타"), number(info.beta), `${info.beta_benchmark} 대비`),
+    tile(termLabel("52주 범위"), range, `최저가에서 ${percent(position)} 위치`),
+  );
+}
+
+function debtRatio(period) {
+  return period?.liabilities != null && period.equity > 0 ? period.liabilities / period.equity : null;
+}
+
+function financialSection(financials) {
+  if (!financials.annual.length && !financials.quarterly.length) {
+    return el("p", { class: "note" }, "재무제표가 없는 종목입니다. ETF는 재무제표를 내지 않습니다.");
+  }
+  const slot = el("div", { class: "stack" });
+  const show = (key) => slot.replaceChildren(...financialPeriods(financials[key], financials.currency));
+  show("annual");
+  return [choices("기간 단위", [["annual", "연간"], ["quarterly", "분기"]], "annual", show), slot];
+}
+
+function financialPeriods(periods, currency) {
+  if (!periods.length) return [el("p", { class: "note" }, "제공되는 실적이 없습니다.")];
+  const charts = [["매출", "revenue"], ["영업이익", "operating_income"], ["순이익", "net_income"]]
+    // 은행과 보험사처럼 영업이익을 따로 내지 않는 회사도 있다.
+    .filter(([, key]) => periods.some((period) => period[key] !== null))
+    .map(([title, key]) => columns(title, periods.map((period) => ({ name: period.period.slice(2).replace("-", "."), value: period[key] })), shortAmount));
+  const margin = ({ revenue, operating_income: income }) => (revenue > 0 && income !== null ? income / revenue : null);
+  const row = (name, value) => [name, ...periods.map(value)];
+  return [
+    el("p", { class: "note" }, `금액의 단위는 ${currency === "KRW" ? "원" : currency === "USD" ? "달러" : currency}입니다.`),
+    el("div", { class: "column-charts" }, charts),
+    table(
+      ["항목", ...periods.map(({ period }) => period)],
+      [
+        row("매출", ({ revenue }) => shortAmount(revenue)),
+        row("영업이익", ({ operating_income: value }) => shortAmount(value)),
+        row(termLabel("영업이익률"), (period) => percent(margin(period))),
+        row("순이익", ({ net_income: value }) => shortAmount(value)),
+        row("자본", ({ equity }) => shortAmount(equity)),
+        row(termLabel("부채비율"), (period) => percent(debtRatio(period))),
+      ],
+    ),
+  ];
+}

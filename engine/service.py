@@ -1,0 +1,124 @@
+"""화면이 요청하는 데이터를 조립한다."""
+
+import math
+from datetime import date, timedelta
+from typing import Any
+
+import pandas as pd
+
+from engine import indicators, research
+from engine.backtest import ExitRules
+from engine.cache import Cache, Cached
+from engine.costs import costs_for
+from engine.markets import Market, is_settled, market_of
+from engine.settings import BARS_TTL, FINANCIALS_TTL, PROFILE_TTL, SEARCH_TTL
+from engine.sources import naver, yahoo
+
+MOVING_AVERAGES = (20, 60, 120)
+BETA_WEEKS = 104
+MIN_BETA_WEEKS = 52
+
+_BAR_COLUMNS = ["date", "open", "high", "low", "close", "adjusted", "volume"]
+
+
+class Service:
+    def __init__(self, cache: Cache):
+        self._cache = cache
+
+    def search(self, query: str) -> list[dict[str, str]]:
+        query = query.strip()
+        if not query:
+            return []
+        return self._cache.get(f"search:{query.lower()}", SEARCH_TTL, lambda: naver.search(query)).value
+
+    def chart(self, symbol: str) -> dict[str, Any]:
+        market = market_of(symbol)
+        bars, source = self._bars(symbol, market)
+        line, signal = indicators.macd(bars["close"])
+        columns = {name: bars[name] for name in ("open", "high", "low", "close", "volume")}
+        columns |= {f"ma{window}": indicators.sma(bars["close"], window) for window in MOVING_AVERAGES}
+        columns |= {"rsi": indicators.rsi(bars["close"]), "macd": line, "macd_signal": signal}
+        year = bars.loc[_weeks_before(bars.index[-1], 52) :]
+        return {
+            "symbol": symbol,
+            "currency": market.currency,
+            "dates": list(bars.index),
+            **{name: _numbers(values) for name, values in columns.items()},
+            "high_52w": float(year["high"].max()),
+            "low_52w": float(year["low"].min()),
+            "is_stale": source.is_stale,
+        }
+
+    def profile(self, symbol: str) -> dict[str, Any]:
+        market = market_of(symbol)
+        info = self._info(symbol).value
+        profile = {**info, "market": market.name, "pbr": self._price_to_book(symbol, info)}
+        if market.is_korean:
+            # 국내 종목은 야후에 PER 이 없고 이름이 영문이며, 시가총액에 우선주가 섞여 있다.
+            code = symbol.split(".")[0]
+            korean = self._cache.get(f"naver:{code}", PROFILE_TTL, lambda: naver.fetch_indicators(code)).value
+            profile |= {key: value for key, value in korean.items() if value is not None}
+        profile["beta"] = self._beta(symbol, market)
+        profile["beta_benchmark"] = market.benchmark_name
+        return profile
+
+    def financials(self, symbol: str) -> dict[str, Any]:
+        market_of(symbol)
+        return self._financials(symbol).value
+
+    def backtest(self, symbol: str, rules: ExitRules) -> dict[str, Any]:
+        market = market_of(symbol)
+        bars, source = self._bars(symbol, market)
+        costs = costs_for(market, self._info(symbol).value["is_etf"])
+        return {**research.compare(adjust_for_dividends(bars), costs, rules), "is_stale": source.is_stale}
+
+    def _info(self, symbol: str) -> Cached:
+        return self._cache.get(f"info:{symbol}", PROFILE_TTL, lambda: yahoo.fetch_info(symbol))
+
+    def _financials(self, symbol: str) -> Cached:
+        return self._cache.get(f"financials:{symbol}", FINANCIALS_TTL, lambda: yahoo.fetch_financials(symbol))
+
+    def _bars(self, symbol: str, market: Market) -> tuple[pd.DataFrame, Cached]:
+        """확정된 일봉만. 장중에는 오늘의 봉이 계속 바뀌므로 뺀다."""
+        source = self._cache.get(f"bars:{symbol}", BARS_TTL, lambda: yahoo.fetch_bars(symbol))
+        bars = pd.DataFrame(source.value, columns=_BAR_COLUMNS).set_index("date")
+        return bars[[is_settled(market, day) for day in bars.index]], source
+
+    def _price_to_book(self, symbol: str, info: dict[str, Any]) -> float | None:
+        """야후의 PBR 은 주식 종류가 여럿인 회사(BRK-B)에서 틀리므로 시가총액 ÷ 자본으로 계산한다."""
+        financials = self._financials(symbol).value
+        periods = financials["quarterly"] or financials["annual"]
+        equity = periods[-1]["equity"] if periods else None
+        if not equity or equity <= 0 or not info["market_cap"] or financials["currency"] != info["currency"]:
+            return None
+        return info["market_cap"] / equity
+
+    def _beta(self, symbol: str, market: Market) -> float | None:
+        bars, _ = self._bars(symbol, market)
+        benchmark, _ = self._bars(market.benchmark, market)
+        return beta(bars["adjusted"], benchmark["adjusted"])
+
+
+def adjust_for_dividends(bars: pd.DataFrame) -> pd.DataFrame:
+    """배당을 재투자한 것으로 보고 모든 가격을 조정한다. 배당락이 매도 신호로 잡히지 않는다."""
+    ratio = bars["adjusted"] / bars["close"]
+    return pd.DataFrame({name: bars[name] * ratio for name in ("open", "high", "low", "close")}, index=bars.index)
+
+
+def beta(prices: pd.Series, benchmark: pd.Series) -> float | None:
+    """최근 2년의 주간 수익률로 계산한 베타. 1년치가 안 되면 None."""
+    both = pd.concat([prices, benchmark], axis=1, keys=["stock", "index"]).dropna()
+    both.index = pd.to_datetime(both.index)
+    weekly = both.resample("W-FRI").last().pct_change(fill_method=None).dropna().tail(BETA_WEEKS)
+    variance = weekly["index"].var()
+    if len(weekly) < MIN_BETA_WEEKS or not variance:
+        return None
+    return float(weekly["stock"].cov(weekly["index"]) / variance)
+
+
+def _weeks_before(day: str, weeks: int) -> str:
+    return (date.fromisoformat(day) - timedelta(weeks=weeks)).isoformat()
+
+
+def _numbers(values: pd.Series) -> list[float | None]:
+    return [round(value, 4) if math.isfinite(value) else None for value in values.astype(float).tolist()]

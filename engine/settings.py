@@ -1,0 +1,21 @@
+"""여러 모듈이 함께 쓰는 설정값."""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PUBLIC_DIR = ROOT / "public"
+CACHE_PATH = ROOT / "data" / "cache.sqlite"
+
+# 이 PC 에서만 접속할 수 있다. 0.0.0.0 으로 바꾸면 같은 네트워크의 다른 기기에도 열린다.
+HOST = "127.0.0.1"
+PORT = 3200
+
+HISTORY_YEARS = 10
+TRADING_DAYS_PER_YEAR = 252
+
+MINUTE = 60
+HOUR = 60 * MINUTE
+BARS_TTL = 30 * MINUTE
+SEARCH_TTL = 24 * HOUR
+PROFILE_TTL = 6 * HOUR
+FINANCIALS_TTL = 24 * HOUR
