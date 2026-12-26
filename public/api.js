@@ -3,6 +3,8 @@
 export class ApiError extends Error {}
 
 export const search = (query) => get("search", { q: query });
+export const loadMarket = () => get("market", {});
+export const loadMarketSeries = (key) => get("market/series", { key });
 export const loadChart = (symbol) => get("chart", { symbol });
 export const loadProfile = (symbol) => get("profile", { symbol });
 export const loadFinancials = (symbol) => get("financials", { symbol });

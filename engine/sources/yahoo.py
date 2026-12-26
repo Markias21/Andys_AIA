@@ -5,6 +5,7 @@
 
 import math
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -43,6 +44,14 @@ def parse_history(history: pd.DataFrame) -> list[list[Any]]:
         [day.strftime("%Y-%m-%d"), *(float(value) for value in row), int(volume)]
         for day, *row, volume in valid[[*prices.columns, "Volume"]].fillna({"Volume": 0}).itertuples(name=None)
     ]
+
+
+def fetch_closes(symbol: str, start: date) -> list[list[Any]]:
+    """[날짜, 종가]. 지수, 환율, 원자재에 쓴다. 유가처럼 음수가 될 수 있는 값도 그대로 둔다."""
+    closes = _request(lambda: yf.Ticker(symbol).history(start=start.isoformat(), auto_adjust=False))["Close"].dropna()
+    if closes.empty:
+        raise ValueError(f"{symbol} 의 값이 없다")
+    return [[day.strftime("%Y-%m-%d"), float(value)] for day, value in closes.items()]
 
 
 def fetch_info(symbol: str) -> dict[str, Any]:

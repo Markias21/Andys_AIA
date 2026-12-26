@@ -89,13 +89,18 @@ small { font-size: 12px; color: var(--text-muted); }
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
 }
-.results a, .stock-list a {
+.results a {
   display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
   padding: 9px 10px; border-radius: 6px;
 }
-.results a:hover, .results a:focus-visible, .stock-list a:hover { background: var(--sunken); }
+.results a:hover, .results a:focus-visible { background: var(--sunken); }
 .results p { padding: 8px 10px; }
-.results small, .stock-list small { white-space: nowrap; }
+.results small { white-space: nowrap; }
+
+/* 최근 본 종목 */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips a { padding: 6px 12px; border-radius: 8px; background: var(--sunken); font-size: 14px; }
+.chips a:hover { background: var(--border); }
 
 /* 카드와 글 */
 .card {
@@ -170,6 +175,21 @@ th:first-child, td:first-child { text-align: left; padding-left: 0; }
 summary { cursor: pointer; color: var(--text-soft); font-size: 14px; }
 details[open] summary { margin-bottom: 8px; }
 
+/* 시장 지표 */
+.groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.market { font-size: 13px; }
+.market th, .market td { padding: 7px 6px; }
+.market tbody tr:hover { background: var(--sunken); }
+.market tbody tr:last-child td { border-bottom: 0; }
+.market td:first-child a { font-weight: 600; }
+.market td:first-child a:hover { text-decoration: underline; }
+.market small { display: block; }
+.market__value { font-weight: 600; }
+.market td:last-child { width: 96px; padding-right: 0; }
+.spark { display: inline-block; vertical-align: middle; }
+.spark polyline { fill: none; stroke: var(--text-muted); stroke-width: 1.5; stroke-linejoin: round; }
+.back { color: var(--text-muted); font-size: 14px; }
+
 /* 차트 */
 .readout { display: flex; flex-wrap: wrap; gap: 4px 16px; min-height: 44px; margin-bottom: 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .readout div { display: flex; align-items: center; gap: 5px; }
@@ -208,6 +228,10 @@ details[open] summary { margin-bottom: 8px; }
 .column { fill: var(--main); }
 .column-value { fill: var(--text); }
 
+@media (max-width: 900px) {
+  .groups { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 760px) {
   .tiles { grid-template-columns: repeat(2, 1fr); }
 }
@@ -216,4 +240,6 @@ details[open] summary { margin-bottom: 8px; }
   .topbar { padding: 10px 14px; gap: 12px; }
   .card { padding: 14px; }
   .tile__value { font-size: 16px; }
+  .market th:last-child, .market td:last-child, .market .unit { display: none; }
+  .market th, .market td { padding: 7px 4px; }
 }

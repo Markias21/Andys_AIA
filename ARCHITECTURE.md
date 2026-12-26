@@ -4,7 +4,8 @@
 
 ```
 [이 PC의 브라우저]        [이 PC의 Python 프로그램]          [외부]
- public/ (화면)     ⇄   engine/ (서버, 계산, 저장)   →   야후 파이낸스, 네이버 증권
+ public/ (화면)     ⇄   engine/ (서버, 계산, 저장)   →   야후 파이낸스, 네이버 증권,
+                                                           한국은행, 뉴욕 연준, OECD
 ```
 
 - 화면은 빌드 도구 없는 HTML, CSS, 바닐라 JS다. 계산은 하지 않고 서버가 준 값을 그린다.
@@ -18,7 +19,8 @@ engine/
 ├─ __main__.py, server.py   실행, HTTP 요청과 응답
 ├─ service.py               화면이 요청하는 데이터 조립
 ├─ cache.py                 받은 데이터를 data/cache.sqlite 에 저장
-├─ sources/                 외부 응답의 모양을 아는 유일한 곳 (yahoo.py, naver.py)
+├─ macro.py                 시장 지표의 정의와 계산
+├─ sources/                 외부 응답의 모양을 아는 유일한 곳 (yahoo.py, naver.py, official.py)
 ├─ markets.py               시장별 마감 시각, 비교 지수, 종목 코드 규칙
 ├─ costs.py                 수수료, 세금, 슬리피지. 요율은 여기에만 적는다
 ├─ indicators.py            기술적 지표
@@ -26,12 +28,13 @@ engine/
 ├─ backtest.py              체결 계산과 성과 측정
 └─ research.py              학습과 검증 기간을 나누어 전략 비교
 public/
-├─ app.js, views/           화면 (home, search, stock, backtest)
+├─ app.js, views/           화면 (home, market, search, stock, backtest)
 ├─ chart.js                 SVG 차트
 └─ dom.js, format.js, glossary.js, storage.js, api.js
 ```
 
 새 전략은 `strategies.py`에 신호 함수를 쓰고 `STRATEGIES`에 더하면 화면에 나타난다. 미래의 정보를 쓰지 않는지는 `tests/test_strategies.py`가 모든 전략에 대해 자동으로 확인한다.
+새 시장 지표는 `macro.py`의 `SERIES`에 받는 방법을, `INDICATORS`에 보여주는 방법을 더한다.
 
 ## 데이터
 
@@ -43,8 +46,15 @@ public/
 | 국내 PER, PBR, 배당수익률, 시가총액 | 네이버 | 야후에는 국내 PER이 없고, 시가총액에 우선주가 섞여 있다 |
 | 미국 PBR | 직접 계산 | 야후의 값은 주식 종류가 여럿인 회사에서 틀린다 |
 | 베타 | 직접 계산 | 소속 시장 지수 대비, 최근 2년 주간 수익률 |
+| 지수, 환율, 국제 금, 유가, 미국 3개월·10년물 | 야후 | 위안/원은 과거 값이 없어 달러를 거쳐 계산한다 |
+| KRX 금현물, 국채 금리(한국 3년·10년, 미국 2년) | 네이버 | 국채 금리는 최근 3년만 제공된다 |
+| 한국 기준금리 | 한국은행 홈페이지의 표 | 바꾼 날만 있어 다음 변경까지 이어서 쓴다 |
+| 미국 기준금리 | 뉴욕 연준 | 목표 범위의 상단 |
+| 물가 상승률 | OECD | 월별. 발표되지 않은 달은 비어 있다 |
 
-- 두 출처 모두 공식 API가 아니어서 예고 없이 막히거나 바뀔 수 있다. 새로 받지 못하면 저장된 값을 쓰고 화면에 알린다.
+- 금 괴리율은 KRX 마감 전에 정해진 전날의 국제 금 가격과 환율로 계산한다. QIP3는 같은 날짜끼리 비교하므로 값이 조금 다르다.
+- FRED의 CSV 주소는 이 PC에서 응답하지 않는다.
+- 야후와 네이버는 공식 API가 아니어서 예고 없이 막히거나 바뀔 수 있다. 새로 받지 못하면 저장된 값을 쓰고 화면에 알린다.
 - 장중에는 오늘의 봉을 쓰지 않는다. 마감 후 확정된 값만 사용한다.
 - 화면의 가격은 액면분할만 조정하고, 백테스트의 가격은 배당까지 조정한다.
 

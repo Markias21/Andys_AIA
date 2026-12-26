@@ -120,7 +120,8 @@ function costText({ commission, sell_tax: tax, slippage }) {
 }
 
 function signed(ratio) {
-  return el("span", { class: direction(ratio) }, change(ratio));
+  const text = change(ratio);
+  return el("span", { class: direction(text) }, text);
 }
 
 /* ── 고른 전략 ──────────────────────────────────────────────── */

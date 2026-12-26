@@ -8,7 +8,7 @@ import pandas as pd
 
 from engine.cache import Cache
 from engine.errors import UserError
-from engine.markets import KOSPI, US, is_settled, market_of, yahoo_symbol
+from engine.markets import KOSPI, US, last_settled_day, market_of, yahoo_symbol
 from engine.service import adjust_for_dividends, beta
 from engine.sources import naver, yahoo
 
@@ -27,10 +27,13 @@ class MarketTest(unittest.TestCase):
 
     def test_today_is_settled_only_after_close(self):
         # 한국은 UTC+9, 뉴욕의 겨울은 UTC-5 이다.
-        self.assertFalse(is_settled(KOSPI, "2026-12-24", datetime(2026, 12, 24, 6, 0, tzinfo=timezone.utc)))
-        self.assertTrue(is_settled(KOSPI, "2026-12-24", datetime(2026, 12, 24, 7, 0, tzinfo=timezone.utc)))
-        self.assertFalse(is_settled(US, "2026-12-24", datetime(2026, 12, 24, 21, 0, tzinfo=timezone.utc)))
-        self.assertTrue(is_settled(US, "2026-12-23", datetime(2026, 12, 24, 21, 0, tzinfo=timezone.utc)))
+        def settled(market, hour):
+            return last_settled_day(market, datetime(2026, 12, 24, hour, tzinfo=timezone.utc))
+
+        self.assertEqual((settled(KOSPI, 6), settled(KOSPI, 7)), ("2026-12-23", "2026-12-24"))
+        self.assertEqual((settled(US, 21), settled(US, 22)), ("2026-12-23", "2026-12-24"))
+        # 한국은 이미 다음 날 새벽이다.
+        self.assertEqual(settled(KOSPI, 20), "2026-12-24")
 
 
 class SourceTest(unittest.TestCase):

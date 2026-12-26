@@ -156,6 +156,18 @@ export function layers(...draws) {
   return (scale) => draws.map((draw) => draw(scale));
 }
 
+/** 표 안에 넣는 작은 추세선. 값은 옆의 숫자가 알려주므로 그림만 그린다. */
+export function sparkline(values) {
+  const [width, height, edge] = [84, 24, 2];
+  const low = Math.min(...values);
+  const span = Math.max(...values) - low || 1;
+  const points = values.map((value, index) => {
+    const x = edge + (index / Math.max(values.length - 1, 1)) * (width - edge * 2);
+    return `${x.toFixed(1)},${(height - edge - ((value - low) / span) * (height - edge * 2)).toFixed(1)}`;
+  });
+  return svg("svg", { class: "spark", width, height, "aria-hidden": "true" }, svg("polyline", { points: points.join(" ") }));
+}
+
 /* ── 기간별 막대 ────────────────────────────────────────────── */
 
 const COLUMN_HEIGHT = 110;

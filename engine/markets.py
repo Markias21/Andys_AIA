@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from engine.errors import UserError
@@ -52,8 +52,8 @@ def yahoo_symbol(code: str, market_type: str, nation: str) -> str | None:
     return symbol if _KOREAN_SYMBOL.match(symbol) or _US_SYMBOL.match(symbol) else None
 
 
-def is_settled(market: Market, date: str, now: datetime | None = None) -> bool:
-    """그 날짜(YYYY-MM-DD)의 일봉이 장 마감 후의 확정된 값인지."""
+def last_settled_day(market: Market, now: datetime | None = None) -> str:
+    """종가가 확정된 가장 늦은 날짜(YYYY-MM-DD). 휴장일인지는 따지지 않는다."""
     local = (now or datetime.now(tz=ZoneInfo("UTC"))).astimezone(ZoneInfo(market.timezone))
-    today = local.date().isoformat()
-    return date < today or (date == today and local.time() >= market.settled_at)
+    settled = local.date() if local.time() >= market.settled_at else local.date() - timedelta(days=1)
+    return settled.isoformat()

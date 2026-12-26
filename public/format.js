@@ -43,9 +43,24 @@ export const percent = (ratio) => (ratio === null ? NONE : `${one.format(ratio *
 
 /** 오르고 내린 정도. 0.123 → +12.3% */
 export function change(ratio) {
-  if (ratio === null) return NONE;
-  const text = percent(ratio);
-  return ratio > 0 ? `+${text}` : text;
+  return ratio === null ? NONE : `${signed(ratio * 100, one)}%`;
 }
 
-export const direction = (value) => (value > 0 ? "up" : value < 0 ? "down" : "");
+/** 시장 지표의 값. 자릿수가 큰 값은 소수를 뺀다. */
+export function measure(value, unit) {
+  const text = (Math.abs(value) >= 10000 ? whole : two).format(value);
+  return unit === "달러" ? `$${text}` : `${text}${unit}`;
+}
+
+/** 금리와 물가처럼 비율인 값의 차이. 단위(%p)는 붙이지 않는다. */
+export const pointChange = (value) => (value === null ? NONE : signed(value, two));
+
+/** 반올림해 0 이 되는 값에는 부호를 붙이지 않는다. */
+function signed(value, format) {
+  const text = format.format(value);
+  if (/^-?[0.]+$/.test(text)) return text.replace("-", "");
+  return value > 0 ? `+${text}` : text;
+}
+
+/** 부호가 붙은 글자의 색. 화면에 보이는 값과 색이 어긋나지 않도록 글자로 정한다. */
+export const direction = (text) => (text.startsWith("+") ? "up" : /^-\d/.test(text) ? "down" : "");

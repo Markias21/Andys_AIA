@@ -60,6 +60,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _answer(self, name: str, query: dict[str, str]) -> Any:
         if name == "search":
             return self.service.search(query.get("q", ""))
+        if name == "market":
+            return self.service.market()
+        if name == "market/series":
+            return self.service.market_series(query.get("key", ""))
         symbol = query.get("symbol", "")
         if name == "chart":
             return self.service.chart(symbol)

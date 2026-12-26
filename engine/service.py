@@ -1,22 +1,25 @@
 """화면이 요청하는 데이터를 조립한다."""
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any
 
 import pandas as pd
 
-from engine import indicators, research
+from engine import indicators, macro, research
 from engine.backtest import ExitRules
 from engine.cache import Cache, Cached
 from engine.costs import costs_for
-from engine.markets import Market, is_settled, market_of
-from engine.settings import BARS_TTL, FINANCIALS_TTL, PROFILE_TTL, SEARCH_TTL
+from engine.errors import UserError
+from engine.markets import Market, last_settled_day, market_of
+from engine.settings import BARS_TTL, FINANCIALS_TTL, HISTORY_YEARS, PROFILE_TTL, SEARCH_TTL
 from engine.sources import naver, yahoo
 
 MOVING_AVERAGES = (20, 60, 120)
 BETA_WEEKS = 104
 MIN_BETA_WEEKS = 52
+MACRO_WORKERS = 12
 
 _BAR_COLUMNS = ["date", "open", "high", "low", "close", "adjusted", "volume"]
 
@@ -72,6 +75,43 @@ class Service:
         costs = costs_for(market, self._info(symbol).value["is_etf"])
         return {**research.compare(adjust_for_dividends(bars), costs, rules), "is_stale": source.is_stale}
 
+    def market(self) -> list[dict[str, Any]]:
+        """모든 시장 지표의 요약. 받지 못한 지표는 오류만 담고 나머지는 그대로 보여준다."""
+        with ThreadPoolExecutor(MACRO_WORKERS) as pool:
+            return list(pool.map(self._indicator_summary, macro.INDICATORS))
+
+    def market_series(self, key: str) -> dict[str, Any]:
+        indicator = next((item for item in macro.INDICATORS if item.key == key), None)
+        if indicator is None:
+            raise UserError("없는 지표입니다.", 404)
+        values = indicator.values(lambda name: self._macro(name)[0])
+        return {**_describe(indicator), "dates": list(values.index), "values": _numbers(values)}
+
+    def _indicator_summary(self, indicator: macro.Indicator) -> dict[str, Any]:
+        stale = []
+
+        def load(name: str) -> pd.Series:
+            values, is_stale = self._macro(name)
+            stale.append(is_stale)
+            return values
+
+        try:
+            summary = macro.summarize(indicator, indicator.values(load))
+        except UserError as failure:
+            return {**_describe(indicator), "error": str(failure)}
+        return {**_describe(indicator), **summary, "is_stale": any(stale)}
+
+    def _macro(self, name: str) -> tuple[pd.Series, bool]:
+        series = macro.SERIES[name]
+        start = date.today() - timedelta(days=round(HISTORY_YEARS * 365.25))
+        source = self._cache.get(f"macro:{name}", series.ttl, lambda: series.fetch(start))
+        values = pd.Series(dict(source.value), dtype=float)
+        if series.market:
+            values = values.loc[: last_settled_day(series.market)]
+        if series.is_step:
+            values = macro.fill_steps(values, date.today()).loc[start.isoformat() :]
+        return values, source.is_stale
+
     def _info(self, symbol: str) -> Cached:
         return self._cache.get(f"info:{symbol}", PROFILE_TTL, lambda: yahoo.fetch_info(symbol))
 
@@ -82,7 +122,7 @@ class Service:
         """확정된 일봉만. 장중에는 오늘의 봉이 계속 바뀌므로 뺀다."""
         source = self._cache.get(f"bars:{symbol}", BARS_TTL, lambda: yahoo.fetch_bars(symbol))
         bars = pd.DataFrame(source.value, columns=_BAR_COLUMNS).set_index("date")
-        return bars[[is_settled(market, day) for day in bars.index]], source
+        return bars.loc[: last_settled_day(market)], source
 
     def _price_to_book(self, symbol: str, info: dict[str, Any]) -> float | None:
         """야후의 PBR 은 주식 종류가 여럿인 회사(BRK-B)에서 틀리므로 시가총액 ÷ 자본으로 계산한다."""
@@ -114,6 +154,11 @@ def beta(prices: pd.Series, benchmark: pd.Series) -> float | None:
     if len(weekly) < MIN_BETA_WEEKS or not variance:
         return None
     return float(weekly["stock"].cov(weekly["index"]) / variance)
+
+
+def _describe(indicator: macro.Indicator) -> dict[str, Any]:
+    names = ("key", "name", "group", "unit", "term", "is_rate", "frequency")
+    return {name: getattr(indicator, name) for name in names}
 
 
 def _weeks_before(day: str, weeks: int) -> str:

@@ -49,7 +49,7 @@ export function stockView(symbol, tab) {
 function heading(symbol, prices, info) {
   const close = prices.close.at(-1);
   const before = prices.close.at(-2);
-  const difference = close / before - 1;
+  const difference = change(close / before - 1);
   const place = [info.market, symbol, SECTORS[info.sector] ?? info.sector, info.industry, info.is_etf && "ETF"];
   return el(
     "div",
@@ -60,7 +60,7 @@ function heading(symbol, prices, info) {
       "p",
       { class: "heading__price" },
       el("strong", {}, price(close, prices.currency)),
-      el("span", { class: direction(difference) }, change(difference)),
+      el("span", { class: direction(difference) }, difference),
       el("small", {}, `${prices.dates.at(-1)} 종가`),
     ),
     staleNotice(prices.is_stale),
