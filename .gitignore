@@ -1,0 +1,25 @@
+# 비밀값. 예시 파일(.env.example)만 커밋한다.
+.env
+.env.*
+!.env.example
+
+# 증권사에서 내려받은 키 파일
+*appkey*.txt
+*appsecret*.txt
+*secretkey*.txt
+*.enc
+*.key
+*.pem
+*.pfx
+*.p12
+
+# 로그와 로컬 데이터베이스
+*.log
+*.duckdb
+*.sqlite
+
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
