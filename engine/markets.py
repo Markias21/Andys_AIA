@@ -42,6 +42,11 @@ def market_of(symbol: str) -> Market:
     raise UserError("한국과 미국의 종목 코드만 사용할 수 있습니다.")
 
 
+def korean_code(symbol: str) -> str | None:
+    """005930.KS → 005930. 국내 종목이 아니면(지수도) None."""
+    return symbol.split(".")[0] if _KOREAN_SYMBOL.match(symbol) else None
+
+
 def yahoo_symbol(code: str, market_type: str, nation: str) -> str | None:
     """네이버 검색 결과를 야후 형식으로 바꾼다. 다루지 않는 종목이면 None."""
     if nation == "KOR":

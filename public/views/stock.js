@@ -168,7 +168,8 @@ function recentTable(data) {
 /* ── 투자 지표와 실적 ───────────────────────────────────────── */
 
 function indicatorTiles([prices, info, financials]) {
-  const latest = financials.quarterly.at(-1) ?? financials.annual.at(-1);
+  // 실적이 먼저 나오고 부채와 자본은 나중에 채워지는 분기가 있다.
+  const latest = [...financials.annual, ...financials.quarterly].findLast((period) => debtRatio(period) !== null);
   const range = `${axisPrice(prices.low_52w, prices.currency)} ~ ${axisPrice(prices.high_52w, prices.currency)}`;
   const position = (prices.close.at(-1) - prices.low_52w) / (prices.high_52w - prices.low_52w);
   return el(

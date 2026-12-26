@@ -1,5 +1,6 @@
 /** 야후와 네이버를 부른다. 받은 값은 함수가 떠 있는 동안 잠시 다시 쓴다. */
 
+import * as korean from "./korean.js";
 import * as stock from "./stock.js";
 
 const YAHOO = "https://query1.finance.yahoo.com";
@@ -7,7 +8,8 @@ const HEADERS = { "User-Agent": "Mozilla/5.0" };
 const TIMEOUT_MS = 12_000;
 const KEEP_MS = 30 * 60_000;
 const KEEP_ENTRIES = 40;
-const HISTORY = "10y";
+const NAVER = "https://m.stock.naver.com/api/stock";
+const HISTORY_YEARS = 10;
 const STATEMENTS_FROM = 1_480_000_000; // 2016년 11월. 야후가 주는 가장 오래된 재무제표보다 앞이다
 
 export class NotFound extends Error {}
@@ -41,32 +43,55 @@ export const financials = (symbol) =>
       period1: String(STATEMENTS_FROM),
       period2: String(Math.floor(Date.now() / 1000)),
     });
-    return stock.parseFinancials(await json(`${YAHOO}/ws/fundamentals-timeseries/v1/finance/timeseries/${symbol}?${query}`));
+    const [payload, naver] = await Promise.all([
+      json(`${YAHOO}/ws/fundamentals-timeseries/v1/finance/timeseries/${symbol}?${query}`),
+      stock.isKorean(symbol) ? koreanFinancials(symbol) : null,
+    ]);
+    const parsed = stock.parseFinancials(payload);
+    return naver ? korean.mergeFinancials(parsed, naver) : parsed;
   });
 
 export async function profile(symbol) {
   const market = stock.marketOf(symbol);
-  const [info, korean, statements, prices, benchmark] = await Promise.all([
+  const [info, naver, statements, prices, benchmark] = await Promise.all([
     companyInfo(symbol),
     stock.isKorean(symbol) ? koreanIndicators(symbol) : null,
     financials(symbol),
     bars(symbol, market),
     bars(market.benchmark, market),
   ]);
-  return stock.profileView(symbol, { info, korean, financials: statements, bars: prices, benchmark });
+  return stock.profileView(symbol, { info, korean: naver, financials: statements, bars: prices, benchmark });
 }
 
 const bars = (symbol, market) =>
   keep(`bars ${symbol}`, async () => {
-    const payload = await json(`${YAHOO}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${HISTORY}&interval=1d`);
+    const [payload, naver] = await Promise.all([
+      json(`${YAHOO}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${HISTORY_YEARS}y&interval=1d`),
+      stock.isKorean(symbol) ? koreanBars(symbol) : null,
+    ]);
     const parsed = stock.parseBars(payload, market);
     if (!parsed.length) throw new NotFound();
-    return parsed;
+    return naver ? korean.mergeBars(parsed, naver) : parsed;
   });
+
+const codeOf = (symbol) => symbol.split(".")[0];
+
+async function koreanBars(symbol) {
+  const format = (day) => `${day.toISOString().slice(0, 10).replaceAll("-", "")}0000`;
+  const [start, end] = [new Date(), new Date()];
+  start.setUTCFullYear(end.getUTCFullYear() - HISTORY_YEARS);
+  const query = new URLSearchParams({ startDateTime: format(start), endDateTime: format(end) });
+  return korean.parseBars(await json(`https://api.stock.naver.com/chart/domestic/item/${codeOf(symbol)}/day?${query}`));
+}
+
+async function koreanFinancials(symbol) {
+  const load = async (kind) => [kind, await json(`${NAVER}/${codeOf(symbol)}/finance/${kind}`)];
+  return korean.parseFinancials(Object.fromEntries(await Promise.all(korean.FINANCE_KINDS.map(load))));
+}
 
 const koreanIndicators = (symbol) =>
   keep(`korean ${symbol}`, async () =>
-    stock.parseKorean(await json(`https://m.stock.naver.com/api/stock/${symbol.split(".")[0]}/integration`)),
+    stock.parseKorean(await json(`${NAVER}/${codeOf(symbol)}/integration`)),
   );
 
 const companyInfo = (symbol) =>

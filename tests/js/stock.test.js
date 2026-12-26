@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import * as korean from "../../supabase/functions/aia-stock/korean.js";
 import * as stock from "../../supabase/functions/aia-stock/stock.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/stock.json", import.meta.url)));
@@ -26,6 +27,30 @@ test("지표와 베타가 Python 의 계산과 같다", () => {
       values.forEach((value, index) => close(actual[name][index], value, `${name}[${index}]`));
     }
   }
+});
+
+test("네이버와 야후를 합친 결과가 Python 과 같다", () => {
+  const { yahoo_bars: yahoo, naver_bars: naver, bars, yahoo_financials: old, naver_financials: income, financials } = fixture.korean;
+  const naverBars = naver.map(([date, open, high, low, price, volume]) => ({ date, open, high, low, close: price, volume }));
+  const merged = korean.mergeBars(toBars(yahoo), naverBars);
+  assert.deepEqual(merged.map(({ date }) => date), bars.map(([date]) => date));
+  toBars(bars).forEach(({ date, ...expected }, index) => {
+    for (const [name, value] of Object.entries(expected)) close(merged[index][name], value, `${date} ${name}`);
+  });
+  assert.deepEqual(korean.mergeFinancials(old, income), financials);
+});
+
+test("네이버의 일봉과 실적", () => {
+  const row = { localDate: "20260102", openPrice: 1, highPrice: 3, lowPrice: 0.5, closePrice: 2, accumulatedTradingVolume: 9 };
+  assert.deepEqual(korean.parseBars([row]), [{ date: "2026-01-02", open: 1, high: 3, low: 0.5, close: 2, volume: 9 }]);
+  const financeInfo = {
+    trTitleList: [{ key: "202512", isConsensus: "N" }, { key: "202612", isConsensus: "Y" }],
+    rowList: [{ title: "매출액", columns: { 202512: { value: "1,234" }, 202612: { value: "9" } } }, { title: "영업이익", columns: { 202512: { value: "-" } } }],
+  };
+  assert.deepEqual(korean.parseFinancials({ annual: { financeInfo }, quarter: { financeInfo: null } }), {
+    annual: [{ period: "2025-12", revenue: 123_400_000_000, operating_income: null, net_income: null }],
+    quarterly: [],
+  });
 });
 
 test("종목 코드와 검색 결과", () => {

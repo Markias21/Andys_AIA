@@ -8,6 +8,7 @@ import json
 import unittest
 from pathlib import Path
 
+from engine import korean
 from engine.cache import Cached
 from engine.service import Service
 from tests.samples import random_bars
@@ -15,6 +16,43 @@ from tests.samples import random_bars
 FIXTURE = Path(__file__).parent / "fixtures" / "stock.json"
 SYMBOL = "AAPL"
 INDICATORS = ("ma20", "ma60", "ma120", "rsi", "macd", "macd_signal", "high_52w", "low_52w")
+
+
+# 야후: [날짜, 시가, 고가, 저가, 종가, 조정 종가, 거래량]. 네이버의 가격은 야후의 절반, 거래량은 1/10 이다.
+YAHOO_BARS = [
+    ["2026-09-01", 100.0, 110.0, 90.0, 100.0, 80.0, 1000],
+    ["2026-09-02", 100.0, 100.0, 100.0, 100.0, 80.0, 0],  # 거래가 있었는데 전날 가격으로 채운 날
+    # 09-03 은 빠뜨렸다
+    ["2026-09-04", 120.0, 130.0, 110.0, 999.0, 799.2, 3000],  # 종가가 틀린 날
+    ["2026-09-07", 126.0, 126.0, 126.0, 126.0, 100.8, 0],  # 거래가 정지된 날
+    ["2026-09-14", 130.0, 140.0, 120.0, 132.0, 132.0, 4000],
+    ["2026-09-15", 132.0, 132.0, 132.0, 132.0, 132.0, 0],  # 정규장 종가를 알 수 없는 날
+]
+NAVER_BARS = [
+    ["2026-08-31", 40.0, 40.0, 40.0, 40.0, 10],  # 야후의 첫날보다 앞
+    ["2026-09-01", 50.0, 55.0, 45.0, 50.0, 100],
+    ["2026-09-02", 51.0, 56.0, 46.0, 52.0, 200],
+    ["2026-09-03", 53.0, 58.0, 50.0, 56.0, 250],
+    ["2026-09-04", 60.0, 65.0, 55.0, 63.0, 300],
+    ["2026-09-07", 0.0, 0.0, 0.0, 63.0, 0],
+    ["2026-09-14", 65.0, 75.0, 60.0, 74.0, 400],  # 종가가 오후 8시의 가격이다
+    ["2026-09-15", 66.0, 75.0, 60.0, 70.0, 500],
+]
+
+
+def period(name: str, *values: float | None) -> dict:
+    return dict(zip(("period", "revenue", "operating_income", "net_income", "liabilities", "equity"), (name, *values)))
+
+
+YAHOO_FINANCIALS = {
+    "currency": "KRW",
+    "annual": [period("2024-12", 1.0, 2.0, 3.0, 4.0, 5.0), period("2025-12", 6.0, 7.0, 8.0, 9.0, 10.0)],
+    "quarterly": [],
+}
+NAVER_FINANCIALS = {
+    "annual": [period("2025-12", 60.0, 70.0, None), period("2026-12", None, None, None)],
+    "quarterly": [period("2026-09", 11.0, None, 12.0)],
+}
 
 
 class FixedCache:
@@ -39,6 +77,14 @@ def build() -> dict:
         "symbol": SYMBOL,
         "bars": bars,
         "benchmark": benchmark,
+        "korean": {
+            "yahoo_bars": YAHOO_BARS,
+            "naver_bars": NAVER_BARS,
+            "bars": korean.merge_bars(YAHOO_BARS, NAVER_BARS),
+            "yahoo_financials": YAHOO_FINANCIALS,
+            "naver_financials": NAVER_FINANCIALS,
+            "financials": korean.merge_financials(YAHOO_FINANCIALS, NAVER_FINANCIALS),
+        },
         "expected": {**{name: chart[name] for name in INDICATORS}, "beta": service.profile(SYMBOL)["beta"]},
     }
 
@@ -47,6 +93,7 @@ class ParityTest(unittest.TestCase):
     def test_matches_fixture(self):
         saved, now = json.loads(FIXTURE.read_text(encoding="utf-8")), build()
         self.assertEqual(saved["bars"], now["bars"])
+        self.assertEqual(saved["korean"], now["korean"])
         for name, expected in saved["expected"].items():
             values = now["expected"][name]
             pairs = zip(expected, values, strict=True) if isinstance(expected, list) else [(expected, values)]

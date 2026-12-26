@@ -6,11 +6,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from engine import korean
 from engine.cache import Cache
 from engine.errors import UserError
-from engine.markets import KOSPI, US, last_settled_day, market_of, yahoo_symbol
+from engine.markets import KOSPI, US, korean_code, last_settled_day, market_of, yahoo_symbol
 from engine.service import adjust_for_dividends, beta
 from engine.sources import naver, yahoo
+from tests.test_parity import NAVER_BARS, NAVER_FINANCIALS, YAHOO_BARS, YAHOO_FINANCIALS, period
 
 
 class MarketTest(unittest.TestCase):
@@ -63,6 +65,51 @@ class SourceTest(unittest.TestCase):
             [{"period": "2025-12", "revenue": 5.0, "operating_income": None, "net_income": 1.0,
               "liabilities": None, "equity": 9.0}],
         )
+
+
+    def test_naver_bars(self):
+        prices = {"openPrice": 1.0, "highPrice": 3.0, "lowPrice": 0.5, "closePrice": 2.0, "accumulatedTradingVolume": 9}
+        self.assertEqual(naver.parse_bars([{"localDate": "20260102", **prices}]), [["2026-01-02", 1.0, 3.0, 0.5, 2.0, 9]])
+
+    def test_naver_financials_without_estimates(self):
+        columns = {"202512": {"value": "1,234"}, "202612": {"value": "9"}}
+        info = {
+            "trTitleList": [{"key": "202512", "isConsensus": "N"}, {"key": "202612", "isConsensus": "Y"}],
+            "rowList": [{"title": "매출액", "columns": columns}, {"title": "영업이익", "columns": {"202512": {"value": "-"}}}],
+        }
+        self.assertEqual(
+            naver.parse_financials({"financeInfo": info}),
+            [{"period": "2025-12", "revenue": 123_400_000_000, "operating_income": None, "net_income": None}],
+        )
+        self.assertEqual(naver.parse_financials({"financeInfo": None}), [])
+
+
+class KoreanTest(unittest.TestCase):
+    def test_code(self):
+        self.assertEqual([korean_code(symbol) for symbol in ("005930.KS", "^KS11", "AAPL")], ["005930", None, None])
+
+    def test_bars(self):
+        bars = {row[0]: row[1:] for row in korean.merge_bars(YAHOO_BARS, NAVER_BARS)}
+        expected = {
+            "2026-09-01": [100, 110, 90, 100, 80, 1000],
+            "2026-09-02": [102, 112, 92, 104, 83.2, 2000],
+            "2026-09-03": [106, 116, 100, 112, 89.6, 2500],
+            "2026-09-04": [120, 130, 110, 126, 100.8, 3000],
+            "2026-09-07": [126, 126, 126, 126, 100.8, 0],
+            "2026-09-14": [130, 140, 120, 132, 132, 4000],
+        }
+        self.assertEqual(list(bars), list(expected))
+        for day, values in expected.items():
+            np.testing.assert_allclose(bars[day], values, err_msg=day)
+        self.assertEqual(korean.merge_bars(YAHOO_BARS, []), YAHOO_BARS)
+
+    def test_financials(self):
+        merged = korean.merge_financials(YAHOO_FINANCIALS, NAVER_FINANCIALS)
+        self.assertEqual(merged["annual"], [YAHOO_FINANCIALS["annual"][0], period("2025-12", 60.0, 70.0, 8.0, 9.0, 10.0)])
+        self.assertEqual(merged["quarterly"], [period("2026-09", 11.0, None, 12.0, None, None)])
+        foreign = YAHOO_FINANCIALS | {"currency": "USD"}
+        self.assertEqual(korean.merge_financials(foreign, NAVER_FINANCIALS), foreign)
+        self.assertEqual(korean.merge_financials(YAHOO_FINANCIALS, {"annual": [], "quarterly": []}), YAHOO_FINANCIALS)
 
 
 class CalculationTest(unittest.TestCase):

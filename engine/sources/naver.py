@@ -1,4 +1,4 @@
-"""네이버 증권: 한글 종목 검색, 국내 종목의 투자 지표, 국채 금리와 금현물."""
+"""네이버 증권: 한글 종목 검색, 국내 종목의 일봉과 실적과 투자 지표, 국채 금리와 금현물."""
 
 import re
 from datetime import date
@@ -11,11 +11,15 @@ from engine.markets import yahoo_symbol
 
 _SEARCH_URL = "https://ac.stock.naver.com/ac"
 _INTEGRATION_URL = "https://m.stock.naver.com/api/stock/{code}/integration"
+_BARS_URL = "https://api.stock.naver.com/chart/domestic/item/{code}/day"
+_FINANCE_URL = "https://m.stock.naver.com/api/stock/{code}/finance/{frequency}"
 _MARKET_INDEX_URL = "https://api.stock.naver.com/marketindex/{category}/{code}/prices"
 _PAGE_SIZE = 60  # 한 번에 받을 수 있는 가장 많은 날수
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
 _TIMEOUT_SECONDS = 10
 _UNITS = {"조": 1e12, "억": 1e8}
+_FREQUENCIES = {"annual": "annual", "quarterly": "quarter"}  # 화면의 이름 → 네이버의 이름
+_INCOME_TITLES = {"revenue": "매출액", "operating_income": "영업이익", "net_income": "지배주주순이익"}
 
 
 def search(query: str) -> list[dict[str, str]]:
@@ -44,6 +48,39 @@ def parse_indicators(payload: dict[str, Any]) -> dict[str, Any]:
         "dividend_yield": _number(values.get("dividendYieldRatio")),
         "market_cap": parse_amount(values.get("marketValue")),
     }
+
+
+def fetch_bars(code: str, start: date, end: date) -> list[list[Any]]:
+    """[날짜, 시가, 고가, 저가, 종가, 거래량]. 거래가 정지된 날은 시가가 0 이다."""
+    period = {"startDateTime": f"{start:%Y%m%d}0000", "endDateTime": f"{end:%Y%m%d}0000"}
+    return parse_bars(_get_json(_BARS_URL.format(code=code), period))
+
+
+def parse_bars(rows: list[dict[str, Any]]) -> list[list[Any]]:
+    prices = ("openPrice", "highPrice", "lowPrice", "closePrice", "accumulatedTradingVolume")
+    return [[date.fromisoformat(row["localDate"]).isoformat(), *(row[name] for name in prices)] for row in rows]
+
+
+def fetch_financials(code: str) -> dict[str, list[dict[str, Any]]]:
+    return {
+        kind: parse_financials(_get_json(_FINANCE_URL.format(code=code, frequency=name)))
+        for kind, name in _FREQUENCIES.items()
+    }
+
+
+def parse_financials(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """증권사의 추정치(isConsensus)는 뺀다. ETF 처럼 재무제표가 없으면 빈 목록이다."""
+    info = payload.get("financeInfo") or {}
+    rows = {row["title"]: row["columns"] for row in info.get("rowList", [])}
+
+    def amount(title: str, key: str) -> float | None:
+        value = _number(rows.get(title, {}).get(key, {}).get("value"))
+        return None if value is None else value * _UNITS["억"]
+
+    return [
+        {"period": f"{key[:4]}-{key[4:6]}"} | {name: amount(title, key) for name, title in _INCOME_TITLES.items()}
+        for key in (item["key"] for item in info.get("trTitleList", []) if item["isConsensus"] == "N")
+    ]
 
 
 def fetch_market_index(category: str, code: str, start: date) -> list[list[Any]]:

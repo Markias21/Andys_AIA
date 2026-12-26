@@ -7,12 +7,12 @@ from typing import Any
 
 import pandas as pd
 
-from engine import indicators, macro, research
+from engine import indicators, korean, macro, research
 from engine.backtest import ExitRules
 from engine.cache import Cache, Cached
 from engine.costs import costs_for
 from engine.errors import UserError
-from engine.markets import Market, last_settled_day, market_of
+from engine.markets import Market, korean_code, last_settled_day, market_of
 from engine.settings import BARS_TTL, FINANCIALS_TTL, HISTORY_YEARS, PROFILE_TTL, SEARCH_TTL
 from engine.sources import naver, yahoo
 
@@ -56,11 +56,10 @@ class Service:
         market = market_of(symbol)
         info = self._info(symbol).value
         profile = {**info, "market": market.name, "pbr": self._price_to_book(symbol, info)}
-        if market.is_korean:
+        if code := korean_code(symbol):
             # 국내 종목은 야후에 PER 이 없고 이름이 영문이며, 시가총액에 우선주가 섞여 있다.
-            code = symbol.split(".")[0]
-            korean = self._cache.get(f"naver:{code}", PROFILE_TTL, lambda: naver.fetch_indicators(code)).value
-            profile |= {key: value for key, value in korean.items() if value is not None}
+            naver_info = self._cache.get(f"naver:{code}", PROFILE_TTL, lambda: naver.fetch_indicators(code)).value
+            profile |= {key: value for key, value in naver_info.items() if value is not None}
         profile["beta"] = self._beta(symbol, market)
         profile["beta_benchmark"] = market.benchmark_name
         return profile
@@ -103,7 +102,7 @@ class Service:
 
     def _macro(self, name: str) -> tuple[pd.Series, bool]:
         series = macro.SERIES[name]
-        start = date.today() - timedelta(days=round(HISTORY_YEARS * 365.25))
+        start = _history_start()
         source = self._cache.get(f"macro:{name}", series.ttl, lambda: series.fetch(start))
         values = pd.Series(dict(source.value), dtype=float)
         if series.market:
@@ -116,11 +115,11 @@ class Service:
         return self._cache.get(f"info:{symbol}", PROFILE_TTL, lambda: yahoo.fetch_info(symbol))
 
     def _financials(self, symbol: str) -> Cached:
-        return self._cache.get(f"financials:{symbol}", FINANCIALS_TTL, lambda: yahoo.fetch_financials(symbol))
+        return self._cache.get(f"financials:{symbol}", FINANCIALS_TTL, lambda: _fetch_financials(symbol))
 
     def _bars(self, symbol: str, market: Market) -> tuple[pd.DataFrame, Cached]:
         """확정된 일봉만. 장중에는 오늘의 봉이 계속 바뀌므로 뺀다."""
-        source = self._cache.get(f"bars:{symbol}", BARS_TTL, lambda: yahoo.fetch_bars(symbol))
+        source = self._cache.get(f"bars:{symbol}", BARS_TTL, lambda: _fetch_bars(symbol))
         bars = pd.DataFrame(source.value, columns=_BAR_COLUMNS).set_index("date")
         return bars.loc[: last_settled_day(market)], source
 
@@ -137,6 +136,22 @@ class Service:
         bars, _ = self._bars(symbol, market)
         benchmark, _ = self._bars(market.benchmark, market)
         return beta(bars["adjusted"], benchmark["adjusted"])
+
+
+def _fetch_bars(symbol: str) -> list[list[Any]]:
+    bars = yahoo.fetch_bars(symbol)
+    code = korean_code(symbol)
+    return korean.merge_bars(bars, naver.fetch_bars(code, _history_start(), date.today())) if code else bars
+
+
+def _fetch_financials(symbol: str) -> dict[str, Any]:
+    financials = yahoo.fetch_financials(symbol)
+    code = korean_code(symbol)
+    return korean.merge_financials(financials, naver.fetch_financials(code)) if code else financials
+
+
+def _history_start() -> date:
+    return date.today() - timedelta(days=round(HISTORY_YEARS * 365.25))
 
 
 def adjust_for_dividends(bars: pd.DataFrame) -> pd.DataFrame:
