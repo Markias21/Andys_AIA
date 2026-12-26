@@ -24,6 +24,8 @@ KOSPI = Market("코스피", "KRW", "Asia/Seoul", time(16, 0), "^KS11", "코스�
 KOSDAQ = Market("코스닥", "KRW", "Asia/Seoul", time(16, 0), "^KQ11", "코스닥", True)
 US = Market("미국", "USD", "America/New_York", time(16, 30), "^GSPC", "S&P 500", False)
 
+_SATURDAY = 5
+
 _KOREAN_SYMBOL = re.compile(r"^\d[0-9A-Z]{5}\.(KS|KQ)$")
 _US_SYMBOL = re.compile(r"^[A-Z][A-Z0-9]{0,5}(-[A-Z]{1,2})?$")
 
@@ -50,6 +52,15 @@ def yahoo_symbol(code: str, market_type: str, nation: str) -> str | None:
     else:
         return None
     return symbol if _KOREAN_SYMBOL.match(symbol) or _US_SYMBOL.match(symbol) else None
+
+
+def last_settlement(market: Market, now: datetime) -> datetime:
+    """평일 중에서 종가가 마지막으로 확정된 시각. 휴장일인지는 따지지 않는다."""
+    local = now.astimezone(ZoneInfo(market.timezone))
+    settled = local.replace(hour=market.settled_at.hour, minute=market.settled_at.minute, second=0, microsecond=0)
+    while settled > local or settled.weekday() >= _SATURDAY:
+        settled -= timedelta(days=1)
+    return settled
 
 
 def last_settled_day(market: Market, now: datetime | None = None) -> str:

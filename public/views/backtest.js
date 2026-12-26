@@ -1,8 +1,9 @@
 /** 백테스트 화면: 여러 전략을 비교하고, 고른 전략의 거래를 자세히 본다. */
 
 import { loadBacktest } from "../api.js";
+import { isLocal } from "../config.js";
 import { layers, line, timeChart } from "../chart.js";
-import { card, choices, el, messageOf, staleNotice, table, termLabel, tile } from "../dom.js";
+import { card, choices, collectedNote, el, messageOf, staleNotice, table, termLabel, tile } from "../dom.js";
 import { axisPrice, change, direction, number, percent } from "../format.js";
 import { savedRules, saveRules } from "../storage.js";
 
@@ -16,7 +17,7 @@ const REASONS = {
 };
 
 export function backtestView(symbol, chart) {
-  const results = el("div", { class: "stack" }, el("p", { class: "note" }, "지난 10년의 일봉으로 계산하는 중입니다."));
+  const results = el("div", { class: "stack" }, el("p", { class: "note" }, isLocal ? "지난 10년의 일봉으로 계산하는 중입니다." : "불러오는 중입니다."));
   const error = el("p", { class: "error", role: "alert" });
   const currency = chart.then((data) => data.currency);
 
@@ -36,7 +37,7 @@ export function backtestView(symbol, chart) {
   }
 
   run(savedRules());
-  return el("div", { class: "stack" }, rulesCard(run), error, results);
+  return el("div", { class: "stack" }, isLocal && rulesCard(run), error, results);
 }
 
 function rulesCard(run) {
@@ -66,7 +67,8 @@ function resultSections(data, currency) {
   const detail = el("div");
   const show = (key) => detail.replaceChildren(strategyDetail(data, data.strategies.find((strategy) => strategy.key === key), currency));
   show(data.best_in_train);
-  return [staleNotice(data.is_stale), comparison(data, show), detail].filter(Boolean);
+  const rules = !isLocal && el("p", { class: "note" }, `최대 ${data.rules.max_days}거래일을 보유하고 손절과 익절 기준은 쓰지 않은 결과입니다. 파는 조건은 PC에서 바꿀 수 있습니다.`);
+  return [collectedNote(data), rules, staleNotice(data.is_stale), comparison(data, show), detail].filter(Boolean);
 }
 
 /* ── 전략 비교 ──────────────────────────────────────────────── */

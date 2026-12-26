@@ -1,16 +1,90 @@
-/** 로컬 서버(engine/server.py)에서 데이터를 받는다. */
+/**
+ * 화면이 쓰는 데이터.
+ *
+ * PC 에서는 로컬 서버(engine/server.py)가 모두 답한다. 휴대폰에서는 GitHub Actions 가 미리 모아 둔 결과
+ * (aia_snapshots)를 먼저 찾고, 없는 종목은 aia-stock 함수로 바로 조회한다.
+ */
 
-export class ApiError extends Error {}
+import { isLocal } from "./config.js";
+import { ApiError } from "./errors.js";
+import { callFunction, insert, remove, select } from "./supabase.js";
 
-export const search = (query) => get("search", { q: query });
-export const loadMarket = () => get("market", {});
-export const loadMarketSeries = (key) => get("market/series", { key });
-export const loadChart = (symbol) => get("chart", { symbol });
-export const loadProfile = (symbol) => get("profile", { symbol });
-export const loadFinancials = (symbol) => get("financials", { symbol });
-export const loadBacktest = (symbol, rules) => get("backtest", { symbol, ...rules });
+// 금요일 마감 뒤에 모은 결과는 월요일 마감까지 새 값이 없다. 이보다 오래되면 수집이 멈춘 것이다.
+const FRESH_MS = 76 * 60 * 60 * 1000;
 
-async function get(name, query) {
+export const search = (query) => (isLocal ? local("search", { q: query }) : callFunction("aia-stock", { view: "search", q: query }));
+export const loadChart = (symbol) => loadStock("chart", symbol);
+export const loadProfile = (symbol) => loadStock("profile", symbol);
+export const loadFinancials = (symbol) => loadStock("financials", symbol);
+
+/** @returns {Promise<{indicators: object[], collectedAt?: Date, isLate?: boolean}>} */
+export async function loadMarket() {
+  if (isLocal) return { indicators: await local("market") };
+  const { payload, ...collected } = await requireSnapshot("market", "all", "아직 모아 둔 시장 지표가 없습니다.");
+  return { indicators: payload, ...collected };
+}
+
+export async function loadMarketSeries(key) {
+  if (isLocal) return local("market/series", { key });
+  return (await requireSnapshot("series", key, "모아 둔 값이 없는 지표입니다.")).payload;
+}
+
+/** 휴대폰에서는 미리 계산한 결과만 볼 수 있어 rules 를 쓰지 않는다. */
+export async function loadBacktest(symbol, rules) {
+  if (isLocal) return local("backtest", { symbol, ...rules });
+  const { payload, ...collected } = await requireSnapshot(
+    "backtest",
+    symbol,
+    "휴대폰에서는 즐겨찾기한 종목의 백테스트를 볼 수 있습니다. 즐겨찾기에 추가하면 한두 시간 안에 계산됩니다.",
+  );
+  if (payload.error) throw new ApiError(payload.error);
+  return { ...payload, ...collected };
+}
+
+/* ── 즐겨찾기 ───────────────────────────────────────────────── */
+
+export const addFavorite = (symbol, name) => insert("aia_favorites", { symbol, name });
+export const removeFavorite = (symbol) => remove("aia_favorites", { symbol: `eq.${symbol}` });
+export const isFavorite = async (symbol) => (await select("aia_favorites", { select: "symbol", symbol: `eq.${symbol}` })).length > 0;
+
+/** 즐겨찾기한 종목과 마지막으로 모은 종가. 아직 모으지 않았으면 quote 가 없다. */
+export async function loadFavorites() {
+  const [favorites, quotes] = await Promise.all([
+    select("aia_favorites", { select: "symbol,name", order: "created_at" }),
+    select("aia_snapshots", { select: "key,payload", kind: "eq.quote" }),
+  ]);
+  const found = new Map(quotes.map(({ key, payload }) => [key, payload]));
+  return favorites.map((favorite) => ({ ...favorite, quote: found.get(favorite.symbol) }));
+}
+
+/* ── 받는 곳 ────────────────────────────────────────────────── */
+
+async function loadStock(kind, symbol) {
+  if (isLocal) return local(kind, { symbol });
+  const saved = await snapshot(kind, symbol);
+  if (saved && !saved.isLate) return saved.payload;
+  try {
+    return await callFunction("aia-stock", { view: kind, symbol });
+  } catch (failure) {
+    if (saved) return { ...saved.payload, is_stale: true };
+    throw failure;
+  }
+}
+
+async function requireSnapshot(kind, key, missing) {
+  const saved = await snapshot(kind, key);
+  if (!saved) throw new ApiError(missing);
+  return saved;
+}
+
+async function snapshot(kind, key) {
+  const [row] = await select("aia_snapshots", { select: "payload,updated_at", kind: `eq.${kind}`, key: `eq.${key}` });
+  if (!row) return null;
+  const collectedAt = new Date(row.updated_at);
+  return { payload: row.payload, collectedAt, isLate: Date.now() - collectedAt > FRESH_MS };
+}
+
+async function local(name, query = {}) {
   let response;
   try {
     response = await fetch(`/api/${name}?${new URLSearchParams(query)}`);
@@ -18,6 +92,6 @@ async function get(name, query) {
     throw new ApiError("프로그램에 연결할 수 없습니다. PC에서 실행 중인지 확인해 주세요.");
   }
   const body = await response.json();
-  if (!response.ok) throw new ApiError(body.error);
+  if (!response.ok) throw new ApiError(body.error, response.status);
   return body;
 }

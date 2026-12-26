@@ -2,7 +2,7 @@
 
 import { loadMarket, loadMarketSeries } from "../api.js";
 import { line, sparkline, timeChart } from "../chart.js";
-import { card, choices, el, help, pending, staleNotice } from "../dom.js";
+import { card, choices, collectedNote, el, help, pending, staleNotice } from "../dom.js";
 import { change, direction, measure, pointChange } from "../format.js";
 import { GLOSSARY } from "../glossary.js";
 
@@ -17,9 +17,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function marketGroups() {
   return pending(
     loadMarket(),
-    (indicators) => {
+    ({ indicators, ...collected }) => {
       const groups = Map.groupBy(indicators, ({ group }) => group);
       return [
+        collectedNote(collected),
         staleNotice(indicators.some((indicator) => indicator.is_stale)),
         el("div", { class: "groups" }, [...groups].map(([name, items]) => card(name, groupTable(items)))),
       ].filter(Boolean);

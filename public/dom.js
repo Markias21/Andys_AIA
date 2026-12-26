@@ -1,6 +1,6 @@
 /** DOM 을 만드는 작은 도우미와 여러 화면이 함께 쓰는 조각. */
 
-import { ApiError } from "./api.js";
+import { ApiError } from "./errors.js";
 import { GLOSSARY } from "./glossary.js";
 
 /** el("div", {class: "card", onclick: f}, "내용"). 글자는 항상 텍스트로 넣는다. */
@@ -97,6 +97,15 @@ export function tile(label, value, note) {
 
 export function staleNotice(isStale) {
   return isStale && el("p", { class: "warning" }, "새 시세를 받지 못해 이전에 받은 값을 보여주고 있습니다.");
+}
+
+/** 휴대폰에서 보는, 미리 모아 둔 결과의 시각. PC 에서는 바로 계산하므로 표시하지 않는다. */
+export function collectedNote({ collectedAt, isLate }) {
+  if (!collectedAt) return null;
+  const at = collectedAt.toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return isLate
+    ? el("p", { class: "warning" }, `${at}에 모은 뒤로 새 값이 없습니다. GitHub의 수집 작업이 멈췄는지 확인해 주세요.`)
+    : el("p", { class: "note" }, `${at}에 모은 값입니다.`);
 }
 
 export function table(headers, rows) {

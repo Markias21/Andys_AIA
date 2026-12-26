@@ -15,9 +15,16 @@ from engine.settings import HOST, PUBLIC_DIR
 log = logging.getLogger(__name__)
 
 # 윈도우 레지스트리에 따라 .js 가 text/plain 으로 잡히면 모듈을 불러오지 못한다.
-_CONTENT_TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml"}
+_CONTENT_TYPES = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".html": "text/html",
+    ".svg": "image/svg+xml",
+    ".webmanifest": "application/manifest+json",
+}
 _SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    # 나머지 정책은 휴대폰 화면(GitHub Pages)과 함께 쓰도록 public/index.html 에 있다.
+    "Content-Security-Policy": "frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }

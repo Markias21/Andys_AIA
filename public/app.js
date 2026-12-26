@@ -1,20 +1,29 @@
 /** 주소(#/...)에 맞는 화면을 보여준다. */
 
+import { isLocal } from "./config.js";
+import { isSignedIn, SESSION_EVENT } from "./supabase.js";
 import { homeView } from "./views/home.js";
+import { loginView } from "./views/login.js";
 import { indicatorView } from "./views/market.js";
 import { searchBox } from "./views/search.js";
 import { stockView } from "./views/stock.js";
 
 const view = document.getElementById("view");
+const search = document.getElementById("search");
 
 function show() {
   const [page, key, tab] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  if (page === "stock" && key) view.replaceChildren(stockView(key, tab));
+  // 휴대폰 화면은 로그인해야 쓸 수 있다. PC 에서는 즐겨찾기에만 로그인이 필요하다.
+  const mustSignIn = !isLocal && !isSignedIn();
+  search.hidden = mustSignIn;
+  if (mustSignIn || (page === "login" && !isSignedIn())) view.replaceChildren(loginView());
+  else if (page === "stock" && key) view.replaceChildren(stockView(key, tab));
   else if (page === "market" && key) view.replaceChildren(indicatorView(key));
   else view.replaceChildren(homeView());
   scrollTo(0, 0);
 }
 
-document.getElementById("search").append(searchBox());
+search.append(searchBox());
 addEventListener("hashchange", show);
+addEventListener(SESSION_EVENT, show);
 show();

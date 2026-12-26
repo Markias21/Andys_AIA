@@ -37,6 +37,7 @@ def compare(bars: pd.DataFrame, costs: Costs, rules: ExitRules) -> dict[str, Any
         # 검증 성과로 고르면 검증의 의미가 없어지므로, 먼저 보여줄 전략도 학습 성과로 정한다.
         "best_in_train": max(results, key=lambda item: _score(item["train"]["metrics"]))["key"],
         "costs": asdict(costs),
+        "rules": asdict(rules),
         "min_trades_to_trust": MIN_TRADES_TO_TRUST,
     }
 

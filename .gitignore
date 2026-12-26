@@ -19,6 +19,7 @@
 *.sqlite
 data/
 
+supabase/.temp/
 node_modules/
 __pycache__/
 *.py[cod]

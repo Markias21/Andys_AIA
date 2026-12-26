@@ -6,6 +6,7 @@ import { card, choices, el, pending, staleNotice, table, termLabel, tile } from 
 import { amount, axisPrice, change, count, direction, number, percent, price, shortAmount, times } from "../format.js";
 import { rememberStock } from "../storage.js";
 import { backtestView } from "./backtest.js";
+import { favoriteButton } from "./favorites.js";
 
 const RANGES = [[63, "3개월"], [126, "6개월"], [252, "1년"], [756, "3년"], [Infinity, "10년"]];
 const DEFAULT_RANGE = 126;
@@ -54,7 +55,7 @@ function heading(symbol, prices, info) {
   return el(
     "div",
     { class: "heading" },
-    el("h1", {}, info.name),
+    el("div", { class: "heading__name" }, el("h1", {}, info.name), favoriteButton(symbol, info.name)),
     el("p", { class: "note" }, place.filter(Boolean).join(" · ")),
     el(
       "p",

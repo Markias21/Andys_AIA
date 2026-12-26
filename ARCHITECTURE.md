@@ -6,11 +6,33 @@
 [이 PC의 브라우저]        [이 PC의 Python 프로그램]          [외부]
  public/ (화면)     ⇄   engine/ (서버, 계산, 저장)   →   야후 파이낸스, 네이버 증권,
                                                            한국은행, 뉴욕 연준, OECD
+
+[휴대폰의 브라우저]        [Supabase]
+ GitHub Pages       ⇄   aia_favorites   즐겨찾기한 종목
+ (같은 public/)          aia_snapshots   미리 모은 결과  ←  aia-collect  ←  GitHub Actions (engine/collect.py)
+                        aia-stock       그 밖의 종목을 바로 조회  →  야후 파이낸스, 네이버 증권
 ```
 
 - 화면은 빌드 도구 없는 HTML, CSS, 바닐라 JS다. 계산은 하지 않고 서버가 준 값을 그린다.
 - 서버는 Python 표준 라이브러리로 만들었고 `127.0.0.1`에서만 열린다. 요청의 Host를 확인해 다른 웹사이트가 데이터를 읽지 못하게 한다.
 - 주문을 붙일 때는 PIA처럼 증권사 API를 호출하는 실행기를 따로 둔다. 전략 코드는 백테스트와 함께 쓴다.
+
+## 휴대폰에서 보기
+
+PC가 꺼져 있어도 동작한다. 화면은 접속한 주소로 PC인지 휴대폰인지 구분하고(`public/config.js`), 데이터를 받는 곳은 `public/api.js`에서만 나뉜다.
+
+| 항목 | PC | 휴대폰 |
+|---|---|---|
+| 시장 지표 | 바로 조회 | 미리 모은 값 |
+| 즐겨찾기한 종목 | 바로 조회 | 미리 모은 값 |
+| 그 밖의 종목 | 바로 조회 | 접속할 때 `aia-stock`이 조회 |
+| 백테스트 | 모든 종목, 파는 조건 변경 가능 | 즐겨찾기한 종목, 기본 조건(최대 126거래일)만 |
+
+- 수집 작업은 한 시간마다 실행되지만, 마지막으로 모은 뒤에 장이 마감된 것과 새로 즐겨찾기한 종목만 모은다. 실패한 것은 다음 실행에서 다시 시도한다. 즐겨찾기는 먼저 추가한 50개까지만 모은다.
+- 저장소에 비밀 키를 등록하지 않는다. `aia-collect`는 GitHub가 실행마다 서명해 주는 토큰(OIDC)으로 이 저장소의 main에 있는 `collect.yml`이 보낸 요청인지 확인한다. 이 파일의 이름을 바꾸면 `github.js`도 고친다.
+- 즐겨찾기는 본인만 읽고 쓴다. 모은 결과는 로그인한 사용자만 읽을 수 있고, 쓰는 것은 `aia-collect`만 할 수 있다.
+- 지표와 베타의 계산은 `engine/`과 `aia-stock`에 각각 있다. 같은 값이 나오는지 `tests/fixtures/stock.json`으로 양쪽 테스트가 확인한다. 전략과 백테스트는 `engine/`에만 있다.
+- OECD는 Supabase에서 보낸 요청에 오류로 답한다.
 
 ## 폴더
 
@@ -18,6 +40,7 @@
 engine/
 ├─ __main__.py, server.py   실행, HTTP 요청과 응답
 ├─ service.py               화면이 요청하는 데이터 조립
+├─ collect.py               휴대폰에서 볼 결과를 미리 계산해 올림 (GitHub Actions)
 ├─ cache.py                 받은 데이터를 data/cache.sqlite 에 저장
 ├─ macro.py                 시장 지표의 정의와 계산
 ├─ sources/                 외부 응답의 모양을 아는 유일한 곳 (yahoo.py, naver.py, official.py)
@@ -28,9 +51,14 @@ engine/
 ├─ backtest.py              체결 계산과 성과 측정
 └─ research.py              학습과 검증 기간을 나누어 전략 비교
 public/
-├─ app.js, views/           화면 (home, market, search, stock, backtest)
+├─ app.js, views/           화면 (home, favorites, market, search, stock, backtest, login)
+├─ api.js                   데이터를 받는 곳. PC와 휴대폰의 차이는 여기에만 둔다
+├─ supabase.js, config.js   로그인과 접속 정보
 ├─ chart.js                 SVG 차트
-└─ dom.js, format.js, glossary.js, storage.js, api.js
+└─ dom.js, format.js, glossary.js, storage.js, errors.js
+supabase/
+├─ schema.sql               테이블과 접근 정책
+└─ functions/               aia-collect, aia-stock
 ```
 
 새 전략은 `strategies.py`에 신호 함수를 쓰고 `STRATEGIES`에 더하면 화면에 나타난다. 미래의 정보를 쓰지 않는지는 `tests/test_strategies.py`가 모든 전략에 대해 자동으로 확인한다.
