@@ -93,10 +93,16 @@ def collect(service: Service, store: Store, now: datetime) -> list[str]:
     saved = {(row["kind"], row["key"]): datetime.fromisoformat(row["updated_at"]) for row in state["snapshots"]}
     failed = []
 
-    def run(name: str, targets: list[tuple[str, str]], markets: tuple[Market, ...], rows: Callable[[], list[Row]]) -> None:
-        if not _is_due([saved.get(target) for target in targets], markets, now):
-            return
+    def run(
+        name: str,
+        targets: list[tuple[str, str]],
+        markets: tuple[Market, ...],
+        rows: Callable[[], list[Row]],
+        has_better: Callable[[], bool] = lambda: False,  # 장이 새로 마감하지 않았어도 다시 저장할 이유가 있는지
+    ) -> None:
         try:
+            if not _is_due([saved.get(target) for target in targets], markets, now) and not has_better():
+                return
             store.save(rows())
             log.info("%s 저장", name)
         except Exception:
@@ -104,16 +110,24 @@ def collect(service: Service, store: Store, now: datetime) -> list[str]:
             log.exception("%s 실패", name)
             failed.append(name)
 
+    def run_lists(loads: dict[str, Callable[[str], Any]], name: str, market: Market, **options: Any) -> None:
+        keys = {f"{kind}-{name}": load for kind, load in loads.items()}  # public/api.js 와 같은 이름
+        rows = lambda: [_row("market", key, load(name)) for key, load in keys.items()]
+        run(", ".join(keys), [("market", key) for key in keys], (market,), rows, **options)
+
     run("시장 지표", [("market", MARKET_KEY), ("market", GOLD_KEY)], (KOSPI, US), lambda: market_rows(service))
     for name, listing in screener.LISTINGS.items():
-        # public/api.js 와 같은 이름. 목표주가의 두 목록은 같은 의견을 쓰므로 함께 모은다.
-        for loads in ({"stocks": service.stocks}, {"targets": service.outlook, "opinions": service.stock_opinions}):
-            keys = {f"{kind}-{name}": load for kind, load in loads.items()}
-            rows = lambda keys=keys, name=name: [_row("market", key, load(name)) for key, load in keys.items()]
-            run(", ".join(keys), [("market", key) for key in keys], (listing.market,), rows)
+        run_lists({"stocks": service.stocks}, name, listing.market)
     for symbol in state["symbols"]:
         targets = [(kind, symbol) for kind in STOCK_KINDS]
         run(symbol, targets, (market_of(symbol),), lambda symbol=symbol: stock_rows(service, symbol))
+    # 미국의 목표주가는 요청이 많아 야후가 막을 수 있다. 다른 것을 막지 않도록 마지막에 모은다.
+    # 두 목록은 같은 의견을 쓰므로 함께 모은다.
+    lists = {"targets": service.outlook, "opinions": service.stock_opinions}
+    for name, listing in screener.LISTINGS.items():
+        # 최근 의견이 빠진 채 저장했으면 다시 받아 보고, 다 받았을 때만 새로 저장한다.
+        is_completed = lambda name=name: service.has_partial_opinions(name) and not service.stock_opinions(name)["is_partial"]
+        run_lists(lists, name, listing.market, has_better=is_completed)
     store.remove_unused()
     return failed
 

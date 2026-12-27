@@ -33,12 +33,17 @@ class FakeStore:
 
 
 class FakeService:
-    def __init__(self, broken=(), backtest_error=None):
+    def __init__(self, broken=(), backtest_error=None, partial=(), is_partial=False):
         self._broken = broken
+        self._partial = partial
+        self._is_partial = is_partial
         self._backtest_error = backtest_error
 
     def market(self):
         return [{"key": "kospi"}, {"key": "kr_cpi", "error": "받지 못했습니다."}]
+
+    def has_partial_opinions(self, name):
+        return name in self._partial
 
     def gold_report(self):
         return {"premium": 1.0}
@@ -49,7 +54,10 @@ class FakeService:
     def stocks(self, name):
         return {"stocks": [], "currency": "KRW"}
 
-    outlook = stock_opinions = stocks
+    outlook = stocks
+
+    def stock_opinions(self, name):
+        return {"stocks": {}, "is_partial": self._is_partial}
 
     def chart(self, symbol):
         if symbol in self._broken:
@@ -95,6 +103,14 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(collecting.collect(FakeService(), store, NOW), [])
         self.assertEqual({key for _, key in store.saved}, {"stocks-kr", "targets-kr", "opinions-kr", "005930.KS", "MSFT"})
         self.assertTrue(store.cleaned)
+
+    def test_partial_opinions_are_saved_again_once_complete(self):
+        kinds = ("stocks", "targets", "opinions")
+        rows = [row for kind in kinds for market in ("kr", "us") for row in saved_at(NOW, f"{kind}-{market}", ["market"])]
+        for is_partial, expected in ((True, set()), (False, {"targets-us", "opinions-us"})):
+            store = FakeStore([], [*saved_at(NOW, "all", ["market"]), *saved_at(NOW, "gold", ["market"]), *rows])
+            self.assertEqual(collecting.collect(FakeService(partial=["us"], is_partial=is_partial), store, NOW), [])
+            self.assertEqual({key for _, key in store.saved}, expected)
 
     def test_one_failure_does_not_stop_the_rest(self):
         store = FakeStore(["005930.KS", "000660.KS"])

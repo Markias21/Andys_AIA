@@ -34,7 +34,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       # 새로 받지 못한 지표는 지난번에 받은 값을 쓴다.
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         with:
           path: data
           key: data-${{ github.run_id }}
@@ -43,3 +43,9 @@ jobs:
       - run: python -m engine.collect
         env:
           AIA_COLLECT_URL: https://qcxwvpcbgxensxnxaqkk.supabase.co/functions/v1/aia-collect
+      # 일부를 받지 못해 실패해도, 받은 것은 남겨 다음 실행이 이어서 받게 한다.
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: data
+          key: data-${{ github.run_id }}-${{ github.run_attempt }}

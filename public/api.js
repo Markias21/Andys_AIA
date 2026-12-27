@@ -40,8 +40,8 @@ const isKorean = (symbol) => symbol.includes("."); // 미국 종목의 코드에
 export async function loadAnalysts(symbol) {
   if (isLocal) return local("analysts", { symbol });
   const market = isKorean(symbol) ? "kr" : "us";
-  const { stocks, currency } = await keep(`opinions-${market}`, () => loadList("opinions", market));
-  return stocks[symbol] ? { currency, ...stocks[symbol] } : null;
+  const { stocks, currency, is_partial } = await keep(`opinions-${market}`, () => loadList("opinions", market));
+  return stocks[symbol] ? { currency, is_partial, ...stocks[symbol] } : null;
 }
 
 export const loadNews = (symbol) => keep(`news-${symbol}`, () => loadLive("news", symbol));

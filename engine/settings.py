@@ -23,4 +23,5 @@ PROFILE_TTL = 6 * HOUR
 FINANCIALS_TTL = 24 * HOUR
 STOCKS_TTL = 6 * HOUR
 NEWS_TTL = 30 * MINUTE
+PARTIAL_TTL = 10 * MINUTE  # 최근 의견이 빠졌을 수 있는 목표주가. 곧 다시 받아 본다
 INDUSTRIES_TTL = 7 * 24 * HOUR  # 업종은 거의 바뀌지 않고, 받을 때 90번쯤 요청한다

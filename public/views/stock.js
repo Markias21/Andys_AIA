@@ -2,7 +2,7 @@
 
 import { loadAnalysts, loadChart, loadFinancials, loadNews, loadProfile } from "../api.js";
 import { bars, candles, columns, layers, line, timeChart } from "../chart.js";
-import { articleList, card, choices, el, pending, staleNotice, table, termLabel, tile } from "../dom.js";
+import { articleList, card, choices, el, partialNotice, pending, staleNotice, table, termLabel, tile } from "../dom.js";
 import { amount, axisPrice, change, count, dateRange, direction, number, percent, price, shortAmount, times } from "../format.js";
 import { industryName } from "../industries.js";
 import { DEFAULT_WINDOW, OPINION_WINDOWS } from "../stocks.js";
@@ -183,7 +183,7 @@ function analystSection(found) {
   // 최근 3개월의 의견이 없으면 있는 기간을 먼저 보여준다.
   const first = found.windows[DEFAULT_WINDOW] ? DEFAULT_WINDOW : OPINION_WINDOWS.at(-1)[0];
   show(first);
-  return [choices("의견이 나온 시기", OPINION_WINDOWS, first, show), slot];
+  return [partialNotice(found.is_partial), choices("의견이 나온 시기", OPINION_WINDOWS, first, show), slot].filter(Boolean);
 }
 
 function opinionsWithin({ currency, price: now, windows, opinions }, days) {

@@ -1,7 +1,7 @@
 /** 전망: 애널리스트의 목표주가로 본 상승여력이 높은 산업과 종목, 관련 기사. */
 
 import { loadNews, loadOutlook } from "../api.js";
-import { articleList, card, choices, collectedNote, el, pending, staleNotice, table, termLabel } from "../dom.js";
+import { articleList, card, choices, collectedNote, el, partialNotice, pending, staleNotice, table, termLabel } from "../dom.js";
 import { change, dateRange, direction, price } from "../format.js";
 import { industryName } from "../industries.js";
 import { DEFAULT_MIN_MARKET_CAP, hasIndustry, marketKey, MARKETS, MIN_STOCKS_TO_RANK, rankIndustries, DEFAULT_WINDOW, selectStocks, withinWindow } from "../stocks.js";
@@ -28,7 +28,7 @@ export function outlookView(market, industry = "") {
   );
 }
 
-function content({ stocks, currency, is_stale, ...collected }, market, wanted) {
+function content({ stocks, currency, is_stale, is_partial, ...collected }, market, wanted) {
   const industry = hasIndustry(stocks, wanted) ? wanted : "";
   const hasSectors = stocks.some(({ sector }) => sector);
   const industries = el("div", { class: "slot listing" });
@@ -62,6 +62,7 @@ function content({ stocks, currency, is_stale, ...collected }, market, wanted) {
   return [
     collectedNote(collected),
     staleNotice(is_stale),
+    partialNotice(is_partial),
     card(
       "조건",
       el(

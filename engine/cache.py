@@ -41,7 +41,7 @@ class Cache:
         with self._guard:
             lock = self._locks[key]
         with lock:
-            saved = self._read(key)
+            saved = self._load(key)
             if saved and time.time() - saved.fetched_at < ttl:
                 return saved
             try:
@@ -54,18 +54,26 @@ class Cache:
                     raise UserError("데이터를 받지 못했습니다. 잠시 뒤 다시 시도해 주세요.", 502) from failure
                 return Cached(saved.value, saved.fetched_at, is_stale=True)
             fetched_at = time.time()
-            self._write(key, fetched_at, value)
+            self._save(key, fetched_at, value)
             return Cached(value, fetched_at, is_stale=False)
+
+    def read(self, key: str) -> Any | None:
+        """언제 저장했는지와 관계없이 저장된 값."""
+        saved = self._load(key)
+        return saved.value if saved else None
+
+    def write(self, key: str, value: Any) -> None:
+        self._save(key, time.time(), value)
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self._path)
 
-    def _read(self, key: str) -> Cached | None:
+    def _load(self, key: str) -> Cached | None:
         with closing(self._connect()) as connection:
             row = connection.execute("select value, fetched_at from cache where key = ?", (key,)).fetchone()
         return Cached(json.loads(row[0]), row[1], is_stale=False) if row else None
 
-    def _write(self, key: str, fetched_at: float, value: Any) -> None:
+    def _save(self, key: str, fetched_at: float, value: Any) -> None:
         text = json.dumps(value, ensure_ascii=False, allow_nan=False)
         with closing(self._connect()) as connection, connection:
             connection.execute("insert or replace into cache values (?, ?, ?)", (key, fetched_at, text))

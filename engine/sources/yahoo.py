@@ -33,6 +33,7 @@ _BALANCE_ROWS = {
 
 
 _QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
+_TARGET_FIELDS = ("targetPriceMean", "targetPriceMedian", "targetPriceLow", "targetPriceHigh")
 _QUOTE_BATCH = 200  # 주소가 너무 길어지지 않는 종목 수
 _SUMMARY_URL = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}"
 _NEWS_URL = "https://query1.finance.yahoo.com/v1/finance/search"
@@ -148,18 +149,25 @@ def fetch_stocks(region: str, minimum: float) -> list[dict[str, Any]]:
     return list(found.values())
 
 
-def fetch_prices(symbols: list[str]) -> dict[str, float]:
-    """지금 가격. 여러 종목을 한 번에 묻는다. 가격을 모르는 종목은 뺀다."""
+def fetch_quotes(symbols: list[str]) -> dict[str, dict[str, Any]]:
+    """지금 가격과 목표주가의 집계. 여러 종목을 한 번에 묻는다. 가격을 모르는 종목은 뺀다."""
+    fields = ",".join(("regularMarketPrice", *_TARGET_FIELDS))
     found = {}
     for start in range(0, len(symbols), _QUOTE_BATCH):
-        query = {"symbols": ",".join(symbols[start : start + _QUOTE_BATCH]), "fields": "regularMarketPrice", "formatted": "false"}
+        query = {"symbols": ",".join(symbols[start : start + _QUOTE_BATCH]), "fields": fields, "formatted": "false"}
         response = YfData().get(_QUOTE_URL, params=query)
         response.raise_for_status()
-        for quote in response.json()["quoteResponse"]["result"]:
-            price = _finite(quote.get("regularMarketPrice"))
-            if price and price > 0:
-                found[quote["symbol"]] = price
+        found |= {quote["symbol"]: parsed for quote in response.json()["quoteResponse"]["result"] if (parsed := parse_quote(quote))}
     return found
+
+
+def parse_quote(quote: dict[str, Any]) -> dict[str, Any] | None:
+    """targets 는 의견이 바뀌었는지 알아보는 데만 쓴다. 날짜가 없어 화면에는 쓰지 않는다. 의견이 없으면 None 이다."""
+    price = _finite(quote.get("regularMarketPrice"))
+    if not price or price <= 0:
+        return None
+    values = [quote.get(name) for name in _TARGET_FIELDS]
+    return {"price": price, "targets": "/".join(map(str, values)) if any(values) else None}
 
 
 def fetch_opinions(symbol: str, since: str) -> list[dict[str, Any]]:

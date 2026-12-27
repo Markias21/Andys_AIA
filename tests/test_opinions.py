@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from engine import opinions
+from engine import opinions, us_opinions
 from engine.cache import Cache
 from engine.service import Service
 from engine.settings import ROOT
@@ -68,6 +68,10 @@ class SourceTest(unittest.TestCase):
 
 
 class ServiceTest(unittest.TestCase):
+    def test_quote_without_price_or_targets(self):
+        self.assertIsNone(yahoo.parse_quote({"symbol": "A", "regularMarketPrice": 0}))
+        self.assertEqual(yahoo.parse_quote({"symbol": "A", "regularMarketPrice": 2}), {"price": 2, "targets": None})
+
     def test_reports_are_fetched_once_and_joined_by_stock(self):
         rows = [
             {"id": 3, "code": "005930", "firm": "가", "date": "2026-12-20"},
@@ -85,6 +89,55 @@ class ServiceTest(unittest.TestCase):
                 found = service._korean_opinions(["005930.KS", "000660.KS", "035420.KS"])
                 self.assertEqual({symbol: len(items) for symbol, items in found.items()}, {"005930.KS": 1})
         self.assertEqual(fetch.call_count, 2)
+
+
+class UsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.cache = Cache(Path(folder.name) / "cache.sqlite")
+        self.asked = []
+        self.newest = "2026-12-20"
+        self.broken = set()
+        patch = mock.patch.object(yahoo, "fetch_opinions", side_effect=self.answer)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def answer(self, symbol, since):
+        if symbol in self.broken:
+            raise RuntimeError("막힘")
+        if symbol not in us_opinions._CANARIES:
+            self.asked.append(symbol)
+        return [opinion("가", self.newest, 1.0)] if self.newest >= since else []
+
+    def collect(self, **targets):
+        self.asked.clear()
+        found, is_partial = us_opinions.collect(self.cache, {symbol: {"price": 1.0, "targets": mark} for symbol, mark in targets.items()}, TODAY)
+        return {symbol: rows[0]["date"] for symbol, rows in found.items()}, is_partial
+
+    def test_only_changed_stocks_are_asked_again(self):
+        self.assertEqual(self.collect(A="1", B="1", C=None), ({"A": "2026-12-20", "B": "2026-12-20"}, False))
+        self.collect(A="1", B="2")
+        self.assertEqual(self.asked, ["B"])
+
+    def test_answers_from_an_old_server_do_not_replace_newer_ones(self):
+        self.collect(A="1")
+        self.newest = "2026-11-01"
+        self.assertEqual(self.collect(A="2", B="1"), ({"A": "2026-12-20", "B": "2026-11-01"}, True))
+        self.newest = "2026-12-24"
+        self.assertEqual(self.collect(A="2", B="1"), ({"A": "2026-12-24", "B": "2026-12-24"}, False))
+
+    def test_progress_is_kept_when_blocked(self):
+        self.broken = {"B"}
+        with mock.patch.object(us_opinions, "_CHUNK", 1), self.assertLogs("engine.us_opinions", "WARNING"):
+            with self.assertRaises(RuntimeError):
+                self.collect(A="1", B="1")
+        self.broken = set()
+        self.collect(A="1", B="1")
+        self.assertEqual(self.asked, ["B"])
+        self.broken = {"A"}
+        with self.assertLogs("engine.us_opinions", "WARNING"):
+            self.assertEqual(self.collect(A="2", B="1")[1], True)
 
 
 if __name__ == "__main__":

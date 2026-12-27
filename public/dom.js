@@ -99,6 +99,10 @@ export function staleNotice(isStale) {
   return isStale && el("p", { class: "warning" }, "새 시세를 받지 못해 이전에 받은 값을 보여주고 있습니다.");
 }
 
+export function partialNotice(isPartial) {
+  return isPartial && el("p", { class: "warning" }, "야후가 오래된 자료를 보내 최근에 나온 의견이 빠졌을 수 있습니다. 발표일을 꼭 확인하세요. 다음 수집 때 다시 받습니다.");
+}
+
 /** 휴대폰에서 보는, 미리 모아 둔 결과의 시각. PC 에서는 바로 계산하므로 표시하지 않는다. */
 export function collectedNote({ collectedAt, isLate }) {
   if (!collectedAt) return null;
