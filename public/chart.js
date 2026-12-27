@@ -125,6 +125,12 @@ export function line(values, className) {
   };
 }
 
+/** 기준값을 나타내는 가로 점선들. */
+export function guides(values, length) {
+  return ({ x, y, step }) =>
+    values.map((value) => svg("line", { class: "guide", x1: 0, x2: x(length - 1) + step / 2, y1: y(value), y2: y(value) }));
+}
+
 export function candles({ open, high, low, close }) {
   if (close.length > MAX_CANDLES) return line(close, "line--price");
   return ({ x, y, step }) => {

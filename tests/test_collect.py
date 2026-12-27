@@ -40,6 +40,9 @@ class FakeService:
     def market(self):
         return [{"key": "kospi"}, {"key": "kr_cpi", "error": "받지 못했습니다."}]
 
+    def gold_report(self):
+        return {"premium": 1.0}
+
     def market_series(self, key):
         return {"key": key}
 
@@ -80,6 +83,7 @@ class CollectTest(unittest.TestCase):
                 *saved_at(after, "000660.KS"),
                 *saved_at(before, "AAPL"),  # 미국은 아직 새로 마감하지 않았다
                 *saved_at(after, "all", ["market"]),
+                *saved_at(after, "gold", ["market"]),
                 *saved_at(before, "stocks-kr", ["market"]),
                 *saved_at(before, "outlook-kr", ["market"]),
                 *saved_at(before, "outlook-us", ["market"]),

@@ -7,7 +7,7 @@ from typing import Any
 
 import pandas as pd
 
-from engine import indicators, korean, macro, research, screener
+from engine import gold, indicators, korean, macro, research, screener
 from engine.backtest import ExitRules
 from engine.cache import Cache, Cached
 from engine.costs import costs_for
@@ -141,6 +141,11 @@ class Service:
             raise UserError("없는 지표입니다.", 404)
         values = indicator.values(lambda name: self._macro(name)[0])
         return {**_describe(indicator), "dates": list(values.index), "values": _numbers(values)}
+
+    def gold_report(self) -> dict[str, Any]:
+        """금 괴리율의 지금 수준과 역대 기록."""
+        sources = [self._macro(name) for name in ("gold_krx", "gold", "usd_krw")]
+        return {**gold.report(*(values for values, _ in sources)), "is_stale": any(is_stale for _, is_stale in sources)}
 
     def _indicator_summary(self, indicator: macro.Indicator) -> dict[str, Any]:
         stale = []

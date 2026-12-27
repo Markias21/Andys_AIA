@@ -45,6 +45,7 @@ engine/
 ├─ collect.py               휴대폰에서 볼 결과를 미리 계산해 올림 (GitHub Actions)
 ├─ cache.py                 받은 데이터를 data/cache.sqlite 에 저장
 ├─ macro.py                 시장 지표의 정의와 계산
+├─ gold.py                  금 괴리율의 계산, 수준 판단, 역대 기록
 ├─ korean.py                국내 종목의 네이버와 야후 값을 합침
 ├─ screener.py              산업별 종목 목록과 목표주가 목록. 우선주 등 중복을 뺌
 ├─ sources/                 외부 응답의 모양을 아는 유일한 곳 (yahoo.py, naver.py, official.py)
@@ -55,7 +56,7 @@ engine/
 ├─ backtest.py              체결 계산과 성과 측정
 └─ research.py              학습과 검증 기간을 나누어 전략 비교
 public/
-├─ app.js, views/           화면 (home, favorites, market, search, stock, stocks, outlook, filters, backtest, login)
+├─ app.js, views/           화면 (home, favorites, market, search, stock, stocks, outlook, filters, gold, levels, backtest, login)
 ├─ api.js                   데이터를 받는 곳. PC와 휴대폰의 차이는 여기에만 둔다
 ├─ supabase.js, config.js   로그인과 접속 정보
 ├─ stocks.js, industries.js 종목 목록의 거르기와 정렬, 산업별 중앙값, 산업 이름의 번역
@@ -99,7 +100,7 @@ supabase/
 - 같은 계산이 Python과 JS에 있어 `tests/fixtures/stock.json`으로 함께 확인한다.
 
 그 밖의 주의할 점
-- 금 괴리율은 KRX 마감 전에 정해진 전날의 국제 금 가격과 환율로 계산한다. QIP3는 같은 날짜끼리 비교하므로 값이 조금 다르다.
+- 금 괴리율은 KRX 마감 전에 정해진 전날의 국제 금 가격과 환율로 계산한다. QIP3는 같은 날짜끼리 비교하므로 값이 조금 다르다. 두 시장의 마감이 8시간쯤 떨어져 있어 하루 값은 1%p 안팎으로 흔들린다.
 - FRED의 CSV 주소는 이 PC에서 응답하지 않는다.
 - 야후와 네이버는 공식 API가 아니어서 예고 없이 막히거나 바뀔 수 있다. 네이버의 `robots.txt`는 자동 수집을 허용하지 않으므로, 종목별 조회는 본 종목과 즐겨찾기한 종목만 한다. 산업별 종목 목록은 종목마다 조회하지 않고 목록 주소로 받으며, 네이버 요청은 하루 약 40회(업종을 받는 날은 약 90회 추가)이다. 새로 받지 못하면 저장된 값을 쓰고 화면에 알린다.
 - 장중에는 오늘의 봉을 쓰지 않는다. 마감 후 확정된 값만 사용한다.

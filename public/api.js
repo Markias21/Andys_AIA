@@ -59,6 +59,13 @@ export async function loadMarketSeries(key) {
   return (await requireSnapshot("series", key, "모아 둔 값이 없는 지표입니다.")).payload;
 }
 
+/** 금 괴리율의 지금 수준과 역대 기록. */
+export async function loadGold() {
+  if (isLocal) return local("market/gold");
+  const { payload, ...collected } = await requireSnapshot("market", "gold", "아직 모아 둔 금 괴리율이 없습니다.");
+  return { ...payload, ...collected };
+}
+
 /** 휴대폰에서는 미리 계산한 결과만 볼 수 있어 rules 를 쓰지 않는다. */
 export async function loadBacktest(symbol, rules) {
   if (isLocal) return local("backtest", { symbol, ...rules });

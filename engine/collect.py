@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 STOCK_KINDS = ("quote", "chart", "profile", "financials", "backtest")
 MARKET_KEY = "all"
+GOLD_KEY = "gold"
 
 _AUDIENCE = "andys-aia-collect"  # supabase/functions/aia-collect/github.js 와 같은 값
 _TIMEOUT_SECONDS = 60
@@ -103,7 +104,7 @@ def collect(service: Service, store: Store, now: datetime) -> list[str]:
             log.exception("%s 실패", name)
             failed.append(name)
 
-    run("시장 지표", [("market", MARKET_KEY)], (KOSPI, US), lambda: market_rows(service))
+    run("시장 지표", [("market", MARKET_KEY), ("market", GOLD_KEY)], (KOSPI, US), lambda: market_rows(service))
     for name, listing in screener.LISTINGS.items():
         for kind, load in (("stocks", service.stocks), ("outlook", service.outlook)):
             key = f"{kind}-{name}"  # public/api.js 와 같은 이름
@@ -118,7 +119,7 @@ def collect(service: Service, store: Store, now: datetime) -> list[str]:
 
 def market_rows(service: Service) -> list[Row]:
     summaries = service.market()
-    rows = [_row("market", MARKET_KEY, summaries)]
+    rows = [_row("market", MARKET_KEY, summaries), _row("market", GOLD_KEY, service.gold_report())]
     # 받지 못한 지표는 요약에 이유가 담겨 있다.
     available = {summary["key"] for summary in summaries if "error" not in summary}
     return rows + [

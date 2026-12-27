@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from engine import macro
-from engine.macro import INDICATORS, SERIES, TROY_OUNCE_GRAMS, Indicator, fill_steps, gold_premium, summarize
+from engine.macro import INDICATORS, SERIES, Indicator, fill_steps, summarize
 from engine.sources import naver, official
 
 PRICE = Indicator("a", "가격", "묶음", "원")
@@ -58,20 +58,6 @@ class SummaryTest(unittest.TestCase):
         spark = summarize(PRICE, pd.Series(range(1, 251), days, dtype=float))["spark"]
         self.assertEqual(spark[-1], 250)
         self.assertLess(len(spark), 2 * macro.SPARK_POINTS)
-
-
-class GoldPremiumTest(unittest.TestCase):
-    def test_uses_the_international_price_known_at_korean_close(self):
-        days = ["2026-12-21", "2026-12-22"]
-        gold = pd.Series([TROY_OUNCE_GRAMS * 100, TROY_OUNCE_GRAMS * 999], days)
-        rate = pd.Series([1000.0, 5000.0], days)
-        result = gold_premium(pd.Series([110_000.0, 110_000.0], days), gold, rate)
-        self.assertEqual(list(result.index), ["2026-12-22"])
-        self.assertAlmostEqual(result.iloc[0], 10)
-
-    def test_old_prices_are_not_used(self):
-        old = pd.Series([1.0], ["2026-12-01"])
-        self.assertTrue(gold_premium(pd.Series([1.0], ["2026-12-22"]), old, old).empty)
 
 
 class SourceTest(unittest.TestCase):

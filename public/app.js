@@ -2,6 +2,7 @@
 
 import { isLocal } from "./config.js";
 import { isSignedIn, SESSION_EVENT } from "./supabase.js";
+import { goldView } from "./views/gold.js";
 import { homeView } from "./views/home.js";
 import { loginView } from "./views/login.js";
 import { indicatorView } from "./views/market.js";
@@ -23,6 +24,7 @@ function show() {
   else if (page === "stock" && key) view.replaceChildren(stockView(key, tab));
   else if (page === "stocks") view.replaceChildren(stocksView(key, tab));
   else if (page === "outlook") view.replaceChildren(outlookView(key, tab));
+  else if (page === "market" && key === "gold_premium") view.replaceChildren(goldView());
   else if (page === "market" && key) view.replaceChildren(indicatorView(key));
   else view.replaceChildren(homeView());
   scrollTo(0, 0);

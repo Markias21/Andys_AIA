@@ -5,6 +5,7 @@ import { line, sparkline, timeChart } from "../chart.js";
 import { card, choices, collectedNote, el, help, pending, staleNotice } from "../dom.js";
 import { change, direction, measure, pointChange } from "../format.js";
 import { GLOSSARY } from "../glossary.js";
+import { isExtreme, levelBadge, LEVELS } from "./levels.js";
 
 const RANGES = [[0.5, "6개월"], [1, "1년"], [3, "3년"], [10, "10년"]];
 const DEFAULT_YEARS = 1;
@@ -22,12 +23,17 @@ export function marketGroups() {
       return [
         collectedNote(collected),
         staleNotice(indicators.some((indicator) => indicator.is_stale)),
+        ...indicators.filter(({ level }) => isExtreme(level)).map(alarm),
         el("div", { class: "groups" }, [...groups].map(([name, items]) => card(name, groupTable(items)))),
       ].filter(Boolean);
     },
     "시장 지표를 불러오는 중입니다.",
   );
 }
+
+/** 드문 수준이면 표를 살펴보지 않아도 알 수 있게 맨 위에 알린다. */
+const alarm = ({ key, name, value, unit, level, date }) =>
+  el("a", { class: "warning", href: `#/market/${key}` }, `${name} ${LEVELS[level]}: ${measure(value, unit)} (${date}). 눌러서 자세히 보기`);
 
 function groupTable(indicators) {
   const headers = ["지표", "현재", "전일", "1개월", "1년", "1년 추이"];
@@ -45,7 +51,7 @@ function groupTable(indicators) {
 
 function row(indicator) {
   const { key, name, term, unit, error } = indicator;
-  const title = el("span", { class: "term" }, el("a", { href: `#/market/${key}` }, name), term && help(term));
+  const title = el("span", { class: "term" }, el("a", { href: `#/market/${key}` }, name), term && help(term), indicator.level && levelBadge(indicator.level));
   if (error) return el("tr", {}, el("td", {}, title), el("td", { colspan: 5 }, el("span", { class: "note" }, error)));
   return el(
     "tr",
