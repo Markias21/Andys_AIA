@@ -1,5 +1,5 @@
 /**
- * 야후와 네이버의 응답을 화면이 쓰는 모양으로 바꾼다. engine/service.py 의 chart, profile, financials, analysts, news 와 같은 모양이다.
+ * 야후와 네이버의 응답을 화면이 쓰는 모양으로 바꾼다. engine/service.py 의 chart, profile, financials 와 같은 모양이다.
  * 네트워크를 쓰지 않는 순수 함수들이라 테스트(Node)에서도 그대로 부른다.
  */
 
@@ -95,7 +95,7 @@ export function chartView(symbol, bars) {
   };
 }
 
-/* ── 기업 정보 ───────────────────────────────────── */
+/* ── 기업 정보와 재무제표 ───────────────────────────────────── */
 
 export function parseInfo(symbol, payload) {
   const [result] = payload.quoteSummary?.result ?? [];
@@ -133,61 +133,6 @@ export function parseKorean(payload) {
     market_cap: parts.reduce((sum, [, digits, unit]) => sum + number(digits) * units[unit], 0) || null,
   };
 }
-
-/* ── 애널리스트 전망과 기사 ─────────────────────────────────── */
-
-export function analystsView(summary, naver, reports) {
-  const { price = {}, financialData = {} } = summary.quoteSummary?.result?.[0] ?? {};
-  const [now, target] = [raw(financialData.currentPrice), raw(financialData.targetMedianPrice)];
-  const consensus = naver.consensusInfo;
-  const mean = Number.parseFloat((consensus?.priceTargetMean ?? "").replaceAll(",", ""));
-  return {
-    currency: price.currency ?? null,
-    price: now,
-    target,
-    low: raw(financialData.targetLowPrice),
-    high: raw(financialData.targetHighPrice),
-    count: raw(financialData.numberOfAnalystOpinions),
-    rating: raw(financialData.recommendationMean),
-    upside: target && now ? round(target / now - 1) : null,
-    consensus: mean ? { target: mean, date: consensus.createDate } : null,
-    reports: reports.map(({ title, brokerName, writeDate, researchId }) => ({
-      title,
-      source: brokerName,
-      at: writeDate,
-      url: `https://m.stock.naver.com/investment/research/company/${researchId}`,
-    })),
-  };
-}
-
-/** 같은 사건을 다룬 기사는 묶여 있다. 묶음마다 첫 기사만 쓴다. */
-export function parseKoreanNews(groups) {
-  return groups.flatMap(({ items }) =>
-    items.slice(0, 1).map(({ titleFull, officeName, datetime, mobileNewsUrl }) => ({
-      title: unescape(titleFull),
-      source: officeName,
-      at: datetime.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/, "$1-$2-$3T$4:$5:00+09:00"),
-      url: mobileNewsUrl,
-    })),
-  );
-}
-
-/** 이 종목을 다룬다고 표시된 기사만 쓴다. */
-export function parseNews({ news = [] }, symbol) {
-  return news
-    .filter(({ relatedTickers = [] }) => relatedTickers.includes(symbol))
-    .map(({ title, publisher, providerPublishTime, link }) => ({
-      title,
-      source: publisher,
-      at: new Date(providerPublishTime * 1000).toISOString(),
-      url: link,
-    }));
-}
-
-const ENTITIES = { "&quot;": '"', "&#39;": "'", "&#039;": "'", "&lt;": "<", "&gt;": ">", "&nbsp;": " ", "&amp;": "&" };
-const unescape = (text) => text.replaceAll(/&(?:quot|#0?39|lt|gt|nbsp|amp);/g, (entity) => ENTITIES[entity]);
-
-/* ── 재무제표 ───────────────────────────────────────────────── */
 
 const STATEMENT_ROWS = {
   revenue: ["TotalRevenue", "OperatingRevenue"],

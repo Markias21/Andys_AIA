@@ -1,10 +1,9 @@
-"""네이버 증권: 한글 종목 검색, 국내 종목의 일봉과 실적과 투자 지표, 리포트와 기사, 국채 금리와 금현물."""
+"""네이버 증권: 한글 종목 검색, 국내 종목의 일봉과 실적과 투자 지표, 국채 금리와 금현물."""
 
-import html
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date
 from itertools import count
 from typing import Any
 
@@ -17,11 +16,6 @@ _INTEGRATION_URL = "https://m.stock.naver.com/api/stock/{code}/integration"
 _BARS_URL = "https://api.stock.naver.com/chart/domestic/item/{code}/day"
 _FINANCE_URL = "https://m.stock.naver.com/api/stock/{code}/finance/{frequency}"
 _MARKET_INDEX_URL = "https://api.stock.naver.com/marketindex/{category}/{code}/prices"
-_REPORTS_URL = "https://m.stock.naver.com/api/research/stock/{code}"
-_REPORT_PAGE = "https://m.stock.naver.com/investment/research/company/{id}"
-_NEWS_URL = "https://m.stock.naver.com/api/news/stock/{code}"
-_NEWS_COUNT = 10
-_REPORT_COUNT = 5
 _RANKING_URL = "https://m.stock.naver.com/api/stocks/marketValue/{market}"
 _INDUSTRIES_URL = "https://m.stock.naver.com/api/stocks/industry"
 _LIST_PAGE_SIZE = 100  # 종목 목록에서 한 번에 받을 수 있는 가장 많은 수
@@ -61,50 +55,6 @@ def parse_indicators(payload: dict[str, Any]) -> dict[str, Any]:
         "dividend_yield": _number(values.get("dividendYieldRatio")),
         "market_cap": parse_amount(values.get("marketValue")),
     }
-
-
-def fetch_consensus(code: str) -> dict[str, Any] | None:
-    return parse_consensus(_get_json(_INTEGRATION_URL.format(code=code)))
-
-
-def parse_consensus(payload: dict[str, Any]) -> dict[str, Any] | None:
-    """국내 증권사의 평균 목표주가. 최근 의견이 없으면 None."""
-    info = payload.get("consensusInfo") or {}
-    target = _number(info.get("priceTargetMean"))
-    return {"target": target, "date": info["createDate"]} if target else None
-
-
-def fetch_reports(code: str) -> list[dict[str, str]]:
-    return parse_reports(_get_json(_REPORTS_URL.format(code=code), {"page": "1", "pageSize": str(_REPORT_COUNT)}))
-
-
-def parse_reports(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
-    return [
-        {
-            "title": row["title"],
-            "source": row["brokerName"],
-            "at": row["writeDate"],
-            "url": _REPORT_PAGE.format(id=row["researchId"]),
-        }
-        for row in rows
-    ]
-
-
-def fetch_news(code: str) -> list[dict[str, str]]:
-    return parse_news(_get_json(_NEWS_URL.format(code=code), {"page": "1", "pageSize": str(_NEWS_COUNT)}))
-
-
-def parse_news(groups: list[dict[str, Any]]) -> list[dict[str, str]]:
-    """같은 사건을 다룬 기사는 묶여 있다. 묶음마다 첫 기사만 쓴다."""
-    return [
-        {
-            "title": html.unescape(item["titleFull"]),
-            "source": item["officeName"],
-            "at": f"{datetime.strptime(item['datetime'], '%Y%m%d%H%M').isoformat()}+09:00",
-            "url": item["mobileNewsUrl"],
-        }
-        for item in (group["items"][0] for group in groups if group["items"])
-    ]
 
 
 def fetch_bars(code: str, start: date, end: date) -> list[list[Any]]:

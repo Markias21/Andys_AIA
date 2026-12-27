@@ -108,13 +108,3 @@ test("국내 지표와 재무제표", () => {
     quarterly: [],
   });
 });
-
-test("애널리스트 전망과 기사가 Python 과 같다", () => {
-  const { quote_summary: summary, integration, reports, korean_news: koreanNews, news, expected } = fixture.outlook;
-  assert.deepEqual(stock.analystsView(summary, integration, reports), expected.analysts);
-  assert.deepEqual(stock.parseKoreanNews(koreanNews), expected.korean_news);
-  const plain = (articles) => articles.map((article) => ({ ...article, at: Date.parse(article.at) }));
-  assert.deepEqual(plain(stock.parseNews(news, "AAPL")), plain(expected.news));
-  const empty = stock.analystsView({ quoteSummary: { result: [{ price: { currency: "USD" } }] } }, {}, []);
-  assert.deepEqual([empty.target, empty.upside, empty.consensus], [null, null, null]);
-});

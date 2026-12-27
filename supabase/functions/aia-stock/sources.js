@@ -9,8 +9,6 @@ const TIMEOUT_MS = 12_000;
 const KEEP_MS = 30 * 60_000;
 const KEEP_ENTRIES = 40;
 const NAVER = "https://m.stock.naver.com/api/stock";
-const REPORT_COUNT = 5;
-const NEWS_COUNT = 10;
 const HISTORY_YEARS = 10;
 const STATEMENTS_FROM = 1_480_000_000; // 2016년 11월. 야후가 주는 가장 오래된 재무제표보다 앞이다
 
@@ -91,40 +89,18 @@ async function koreanFinancials(symbol) {
   return korean.parseFinancials(Object.fromEntries(await Promise.all(korean.FINANCE_KINDS.map(load))));
 }
 
-const integration = (symbol) => keep(`korean ${symbol}`, () => json(`${NAVER}/${codeOf(symbol)}/integration`));
-const koreanIndicators = async (symbol) => stock.parseKorean(await integration(symbol));
+const koreanIndicators = (symbol) =>
+  keep(`korean ${symbol}`, async () =>
+    stock.parseKorean(await json(`${NAVER}/${codeOf(symbol)}/integration`)),
+  );
 
-/** 목표주가는 야후, 국내 증권사의 평균과 리포트는 네이버. */
-export async function analysts(symbol) {
-  const isKorean = stock.isKorean(symbol);
-  const [summary, naver, reports] = await Promise.all([
-    quoteSummary(symbol),
-    isKorean ? integration(symbol) : {},
-    isKorean ? json(`https://m.stock.naver.com/api/research/stock/${codeOf(symbol)}?page=1&pageSize=${REPORT_COUNT}`) : [],
-  ]);
-  return stock.analystsView(summary, naver, reports);
-}
-
-export const news = (symbol) =>
-  keep(`news ${symbol}`, async () => {
-    if (stock.isKorean(symbol)) {
-      return stock.parseKoreanNews(await json(`https://m.stock.naver.com/api/news/stock/${codeOf(symbol)}?page=1&pageSize=${NEWS_COUNT}`));
-    }
-    const query = new URLSearchParams({ q: symbol, newsCount: String(NEWS_COUNT), quotesCount: "0" });
-    return stock.parseNews(await json(`${YAHOO}/v1/finance/search?${query}`), symbol);
-  });
-
-async function companyInfo(symbol) {
-  const info = stock.parseInfo(symbol, await quoteSummary(symbol));
-  if (info === null) throw new NotFound();
-  return info;
-}
-
-const quoteSummary = (symbol) =>
+const companyInfo = (symbol) =>
   keep(`info ${symbol}`, async () => {
     const { cookie, crumb } = await keep("crumb", signInToYahoo);
     const query = new URLSearchParams({ modules: "price,assetProfile,summaryDetail,financialData", crumb });
-    return json(`${YAHOO}/v10/finance/quoteSummary/${symbol}?${query}`, { Cookie: cookie });
+    const info = stock.parseInfo(symbol, await json(`${YAHOO}/v10/finance/quoteSummary/${symbol}?${query}`, { Cookie: cookie }));
+    if (info === null) throw new NotFound();
+    return info;
   });
 
 /** 야후의 기업 정보는 쿠키와 짝이 맞는 확인 값(crumb)이 있어야 준다. 계정은 필요 없다. */

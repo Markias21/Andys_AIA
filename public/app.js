@@ -5,7 +5,6 @@ import { isSignedIn, SESSION_EVENT } from "./supabase.js";
 import { homeView } from "./views/home.js";
 import { loginView } from "./views/login.js";
 import { indicatorView } from "./views/market.js";
-import { outlookView } from "./views/outlook.js";
 import { searchBox } from "./views/search.js";
 import { stockView } from "./views/stock.js";
 import { stocksView } from "./views/stocks.js";
@@ -22,7 +21,6 @@ function show() {
   if (mustSignIn || (page === "login" && !isSignedIn())) view.replaceChildren(loginView());
   else if (page === "stock" && key) view.replaceChildren(stockView(key, tab));
   else if (page === "stocks") view.replaceChildren(stocksView(key, tab));
-  else if (page === "outlook") view.replaceChildren(outlookView(key, tab));
   else if (page === "market" && key) view.replaceChildren(indicatorView(key));
   else view.replaceChildren(homeView());
   scrollTo(0, 0);
