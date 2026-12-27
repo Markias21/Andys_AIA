@@ -105,9 +105,10 @@ def collect(service: Service, store: Store, now: datetime) -> list[str]:
 
     run("시장 지표", [("market", MARKET_KEY)], (KOSPI, US), lambda: market_rows(service))
     for name, listing in screener.LISTINGS.items():
-        key = f"stocks-{name}"  # public/api.js 와 같은 이름
-        rows = lambda name=name, key=key: [_row("market", key, service.stocks(name))]
-        run(f"종목 목록({name})", [("market", key)], (listing.market,), rows)
+        for kind, load in (("stocks", service.stocks), ("outlook", service.outlook)):
+            key = f"{kind}-{name}"  # public/api.js 와 같은 이름
+            rows = lambda key=key, load=load, name=name: [_row("market", key, load(name))]
+            run(key, [("market", key)], (listing.market,), rows)
     for symbol in state["symbols"]:
         targets = [(kind, symbol) for kind in STOCK_KINDS]
         run(symbol, targets, (market_of(symbol),), lambda symbol=symbol: stock_rows(service, symbol))

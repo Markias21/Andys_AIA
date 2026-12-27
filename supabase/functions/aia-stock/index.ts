@@ -2,7 +2,7 @@
  * 미리 모아 두지 않은 종목을 접속할 때 바로 조회한다. 로그인한 사용자만 쓸 수 있다.
  *
  *   GET ?view=search&q=삼성전자
- *   GET ?view=chart|profile|financials&symbol=005930.KS
+ *   GET ?view=chart|profile|financials|analysts|news&symbol=005930.KS
  */
 
 import { signedInUser } from "./session.js";
@@ -19,6 +19,8 @@ const VIEWS = new Map([
   ["chart", sources.chart],
   ["profile", sources.profile],
   ["financials", sources.financials],
+  ["analysts", sources.analysts],
+  ["news", sources.news],
 ]);
 const MAX_QUERY_LENGTH = 50;
 

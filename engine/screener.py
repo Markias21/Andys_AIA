@@ -1,4 +1,4 @@
-"""산업별로 종목을 찾는 목록. 종목마다 조회하지 않고, 네이버와 야후가 주는 목록을 합친다."""
+"""산업별 종목 목록과 목표주가 목록. 종목마다 조회하지 않고, 네이버와 야후가 주는 목록을 합친다."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -52,3 +52,20 @@ def us_stocks(yahoo: list[Stock]) -> list[Stock]:
         if row["industry"] and "-P" not in row["symbol"]:
             companies.setdefault(row["name"], row)
     return list(companies.values())
+
+
+def with_targets(stocks: list[Stock], targets: list[Stock]) -> list[Stock]:
+    """목표주가가 있는 종목만. upside(상승여력)는 지금 가격에서 목표주가까지의 비율이다."""
+    known = {row["symbol"]: row for row in targets}
+    kept = ("symbol", "name", "sector", "industry", "market_cap")
+    return [
+        {name: stock[name] for name in kept}
+        | {name: known[stock["symbol"]][name] for name in ("price", "target", "low", "high")}
+        | {"upside": upside(known[stock["symbol"]])}
+        for stock in stocks
+        if stock["symbol"] in known
+    ]
+
+
+def upside(row: dict[str, Any]) -> float | None:
+    return round(row["target"] / row["price"] - 1, 4) if row["target"] and row["price"] else None

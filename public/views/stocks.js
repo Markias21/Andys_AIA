@@ -3,8 +3,9 @@
 import { loadStocks } from "../api.js";
 import { card, choices, collectedNote, el, pending, staleNotice, table, termLabel } from "../dom.js";
 import { change, direction, percent, shortAmount } from "../format.js";
-import { industryName, SECTORS } from "../industries.js";
-import { DEFAULT_MIN_MARKET_CAP, MARKETS, MIN_MARKET_CAPS, selectStocks, SORTS } from "../stocks.js";
+import { industryName } from "../industries.js";
+import { DEFAULT_MIN_MARKET_CAP, hasIndustry, marketKey, MARKETS, selectStocks, SORTS } from "../stocks.js";
+import { checkbox, industrySelect, marketCapSelect } from "./filters.js";
 
 const PAGE_SIZE = 50;
 
@@ -13,9 +14,8 @@ const chosen = { minMarketCap: { ...DEFAULT_MIN_MARKET_CAP }, hideLosses: false,
 
 const address = (market, industry) => `#/stocks/${market}${industry ? `/${encodeURIComponent(industry)}` : ""}`;
 
-export function stocksView(market = "kr", industry = "") {
-  const isKnown = MARKETS.some(([key]) => key === market);
-  const current = isKnown ? market : "kr";
+export function stocksView(market, industry = "") {
+  const current = marketKey(market);
   return el(
     "div",
     { class: "stack" },
@@ -26,7 +26,7 @@ export function stocksView(market = "kr", industry = "") {
 }
 
 function listing({ stocks, currency, is_stale, ...collected }, market, wanted) {
-  let industry = stocks.some((stock) => stock.industry === wanted || stock.sector === wanted) ? wanted : "";
+  let industry = hasIndustry(stocks, wanted) ? wanted : "";
   let shown = PAGE_SIZE;
   const results = el("div", { class: "slot listing" });
 
@@ -66,18 +66,9 @@ function listing({ stocks, currency, is_stale, ...collected }, market, wanted) {
       el(
         "div",
         { class: "rules" },
-        select("산업", industryOptions(stocks, industry), (value) => update(() => pickIndustry(value))),
-        select(
-          "최소 시가총액",
-          MIN_MARKET_CAPS[market].map(([value, text]) => option(value, text, value === chosen.minMarketCap[market])),
-          (value) => update(() => (chosen.minMarketCap[market] = Number(value))),
-        ),
-        el(
-          "label",
-          { class: "check" },
-          el("input", { type: "checkbox", checked: chosen.hideLosses, onchange: ({ target }) => update(() => (chosen.hideLosses = target.checked)) }),
-          "영업적자 빼기",
-        ),
+        industrySelect(stocks, industry, (value) => update(() => pickIndustry(value))),
+        marketCapSelect(market, chosen.minMarketCap[market], (value) => update(() => (chosen.minMarketCap[market] = value))),
+        checkbox("영업적자 빼기", chosen.hideLosses, (isOn) => update(() => (chosen.hideLosses = isOn))),
       ),
       el("div", { class: "field" }, "높은 순서", choices("정렬", SORTS, chosen.sort, (key) => update(() => (chosen.sort = key)))),
     ),
@@ -93,29 +84,4 @@ function row({ symbol, name, industry, market_cap, revenue_growth, operating_mar
     el("span", { class: direction(growth) }, growth),
     percent(operating_margin),
   ];
-}
-
-/** 섹터가 있는 시장(미국)은 섹터로 묶고, 섹터 전체도 고를 수 있게 한다. */
-function industryOptions(stocks, selected) {
-  const byName = (a, b) => industryName(a).localeCompare(industryName(b), "ko");
-  const names = (items) => [...new Set(items.map(({ industry }) => industry).filter(Boolean))].sort(byName);
-  const item = (name, text = industryName(name)) => option(name, text, name === selected);
-  const sectors = Object.keys(SECTORS).filter((sector) => stocks.some((stock) => stock.sector === sector));
-  const items = sectors.length
-    ? sectors.map((sector) =>
-        el(
-          "optgroup",
-          { label: industryName(sector) },
-          item(sector, `${industryName(sector)} 전체`),
-          names(stocks.filter((stock) => stock.sector === sector)).map((name) => item(name)),
-        ),
-      )
-    : names(stocks).map((name) => item(name));
-  return [option("", "전체", !selected), ...items];
-}
-
-const option = (value, text, selected) => el("option", { value, selected }, text);
-
-function select(label, options, onSelect) {
-  return el("label", { class: "field" }, label, el("select", { onchange: ({ target }) => onSelect(target.value) }, options));
 }

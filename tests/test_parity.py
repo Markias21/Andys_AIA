@@ -7,10 +7,12 @@
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from engine import korean
 from engine.cache import Cached
-from engine.service import Service
+from engine.service import Service, _fetch_analysts
+from engine.sources import naver, yahoo
 from tests.samples import random_bars
 
 FIXTURE = Path(__file__).parent / "fixtures" / "stock.json"
@@ -55,6 +57,47 @@ NAVER_FINANCIALS = {
 }
 
 
+QUOTE_SUMMARY = {
+    "currentPrice": 100.0,
+    "targetMedianPrice": 133.33,
+    "targetLowPrice": 90.0,
+    "targetHighPrice": 200.0,
+    "numberOfAnalystOpinions": 7,
+    "recommendationMean": 1.8,
+}
+INTEGRATION = {"consensusInfo": {"createDate": "2026-12-24", "priceTargetMean": "1,234"}}
+REPORTS = [{"title": "리포트", "brokerName": "가나증권", "writeDate": "2026-12-23", "researchId": 7}]
+KOREAN_NEWS = [
+    {"items": [{"titleFull": title, "officeName": "신문", "datetime": "202612271547", "mobileNewsUrl": f"https://example.test/{title[0]}"} for title in titles]}
+    for titles in (["가 &quot;나&quot; &amp;amp; 다", "같은 사건"], ["라"], [])
+]
+NEWS = {
+    "news": [
+        {"title": f"News {ticker}", "publisher": "Paper", "providerPublishTime": 1798324502, "link": "https://example.test/n", "relatedTickers": [ticker]}
+        for ticker in (SYMBOL, "MSFT")
+    ]
+    + [{"title": "No ticker", "publisher": "Paper", "providerPublishTime": 1, "link": "https://example.test/x"}]
+}
+
+
+def build_outlook() -> dict:
+    with (
+        mock.patch.object(yahoo, "fetch_analysts", return_value=yahoo.parse_analysts({**QUOTE_SUMMARY, "currency": "KRW"})),
+        mock.patch.object(naver, "fetch_consensus", return_value=naver.parse_consensus(INTEGRATION)),
+        mock.patch.object(naver, "fetch_reports", return_value=naver.parse_reports(REPORTS)),
+    ):
+        analysts = _fetch_analysts("005930.KS")
+    details = {name: {"raw": value} for name, value in QUOTE_SUMMARY.items()}
+    return {
+        "quote_summary": {"quoteSummary": {"result": [{"price": {"currency": "KRW"}, "financialData": details}]}},
+        "integration": INTEGRATION,
+        "reports": REPORTS,
+        "korean_news": KOREAN_NEWS,
+        "news": NEWS,
+        "expected": {"analysts": analysts, "korean_news": naver.parse_news(KOREAN_NEWS), "news": yahoo.parse_news(NEWS, SYMBOL)},
+    }
+
+
 class FixedCache:
     def __init__(self, values):
         self._values = values
@@ -85,6 +128,7 @@ def build() -> dict:
             "naver_financials": NAVER_FINANCIALS,
             "financials": korean.merge_financials(YAHOO_FINANCIALS, NAVER_FINANCIALS),
         },
+        "outlook": build_outlook(),
         "expected": {**{name: chart[name] for name in INDICATORS}, "beta": service.profile(SYMBOL)["beta"]},
     }
 
@@ -94,6 +138,7 @@ class ParityTest(unittest.TestCase):
         saved, now = json.loads(FIXTURE.read_text(encoding="utf-8")), build()
         self.assertEqual(saved["bars"], now["bars"])
         self.assertEqual(saved["korean"], now["korean"])
+        self.assertEqual(saved["outlook"], now["outlook"])
         for name, expected in saved["expected"].items():
             values = now["expected"][name]
             pairs = zip(expected, values, strict=True) if isinstance(expected, list) else [(expected, values)]

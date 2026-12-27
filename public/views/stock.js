@@ -1,9 +1,10 @@
 /** 종목 화면: 가격과 지표, 재무제표. 백테스트는 두 번째 탭이다. */
 
-import { loadChart, loadFinancials, loadProfile } from "../api.js";
+import { loadAnalysts, loadChart, loadFinancials, loadNews, loadProfile } from "../api.js";
 import { bars, candles, columns, layers, line, timeChart } from "../chart.js";
-import { card, choices, el, pending, staleNotice, table, termLabel, tile } from "../dom.js";
-import { amount, axisPrice, change, count, direction, number, percent, price, shortAmount, times } from "../format.js";
+import { articleList, card, choices, el, pending, staleNotice, table, termLabel, tile } from "../dom.js";
+import { amount, axisPrice, change, count, direction, number, opinion, percent, price, shortAmount, times } from "../format.js";
+import { industryName } from "../industries.js";
 import { rememberStock } from "../storage.js";
 import { backtestView } from "./backtest.js";
 import { favoriteButton } from "./favorites.js";
@@ -61,6 +62,8 @@ function overview(symbol, chart, profile) {
     { class: "stack" },
     card("가격과 기술적 지표", pending(chart, priceSection)),
     card("투자 지표", pending(Promise.all([chart, profile, financials]), indicatorTiles)),
+    card("애널리스트 전망", pending(loadAnalysts(symbol), analystSection)),
+    card("관련 기사", pending(loadNews(symbol), articleList)),
     card("실적", pending(financials, financialSection)),
     card("기업 소개", pending(profile, ({ summary }) => el("p", { class: "summary", lang: summary ? "en" : "ko" }, summary ?? "제공되는 소개가 없습니다."))),
   );
@@ -170,6 +173,24 @@ function indicatorTiles([prices, info, financials]) {
     tile(termLabel("베타"), number(info.beta), `${info.beta_benchmark} 대비`),
     tile(termLabel("52주 범위"), range, `최저가에서 ${percent(position)} 위치`),
   );
+}
+
+function analystSection({ currency, price: now, target, low, high, count: opinions, rating, upside, consensus, reports }) {
+  if (target === null) return el("p", { class: "note" }, "목표주가를 낸 애널리스트가 없습니다. ETF에는 목표주가가 없습니다.");
+  const difference = change(upside);
+  return [
+    el(
+      "div",
+      { class: "tiles" },
+      tile(termLabel("상승여력"), el("span", { class: direction(difference) }, difference), `현재 ${price(now, currency)}`),
+      tile(termLabel("목표주가"), price(target, currency), opinions && `애널리스트 ${opinions}명의 중앙값`),
+      tile("목표주가 범위", `${axisPrice(low, currency)} ~ ${axisPrice(high, currency)}`),
+      tile(termLabel("투자의견"), opinion(rating), rating !== null && `평균 ${number(rating)}점`),
+    ),
+    consensus && el("p", { class: "note" }, `네이버 증권이 ${consensus.date}에 집계한 국내 증권사의 평균 목표주가는 ${price(consensus.target, currency)}입니다.`),
+    reports.length > 0 && el("h3", {}, "증권사 리포트"),
+    reports.length > 0 && articleList(reports),
+  ].filter(Boolean);
 }
 
 function debtRatio(period) {

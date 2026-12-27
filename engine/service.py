@@ -18,6 +18,7 @@ from engine.settings import (
     FINANCIALS_TTL,
     HISTORY_YEARS,
     INDUSTRIES_TTL,
+    NEWS_TTL,
     PROFILE_TTL,
     SEARCH_TTL,
     STOCKS_TTL,
@@ -108,6 +109,27 @@ class Service:
             "is_stale": any(source.is_stale for source in sources),
         }
 
+    def outlook(self, name: str) -> dict[str, Any]:
+        """한 시장에서 애널리스트의 목표주가가 있는 종목."""
+        listing = self.stocks(name)
+        symbols = [stock["symbol"] for stock in listing["stocks"]]
+        source = self._cache.get(f"targets:{name}", STOCKS_TTL, lambda: yahoo.fetch_targets(symbols))
+        return {
+            "currency": listing["currency"],
+            "stocks": screener.with_targets(listing["stocks"], source.value),
+            "is_stale": listing["is_stale"] or source.is_stale,
+        }
+
+    def analysts(self, symbol: str) -> dict[str, Any]:
+        market_of(symbol)
+        return self._cache.get(f"analysts:{symbol}", PROFILE_TTL, lambda: _fetch_analysts(symbol)).value
+
+    def news(self, symbol: str) -> list[dict[str, str]]:
+        market_of(symbol)
+        code = korean_code(symbol)
+        fetch = (lambda: naver.fetch_news(code)) if code else (lambda: yahoo.fetch_news(symbol))
+        return self._cache.get(f"news:{symbol}", NEWS_TTL, fetch).value
+
     def market(self) -> list[dict[str, Any]]:
         """모든 시장 지표의 요약. 받지 못한 지표는 오류만 담고 나머지는 그대로 보여준다."""
         with ThreadPoolExecutor(MACRO_WORKERS) as pool:
@@ -182,6 +204,18 @@ def _fetch_financials(symbol: str) -> dict[str, Any]:
     financials = yahoo.fetch_financials(symbol)
     code = korean_code(symbol)
     return korean.merge_financials(financials, naver.fetch_financials(code)) if code else financials
+
+
+def _fetch_analysts(symbol: str) -> dict[str, Any]:
+    """목표주가는 야후(목록과 같은 값), 국내 증권사의 평균과 리포트는 네이버."""
+    found = yahoo.fetch_analysts(symbol)
+    code = korean_code(symbol)
+    return {
+        **found,
+        "upside": screener.upside(found),
+        "consensus": naver.fetch_consensus(code) if code else None,
+        "reports": naver.fetch_reports(code) if code else [],
+    }
 
 
 def _history_start() -> date:

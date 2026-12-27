@@ -1,11 +1,11 @@
-"""야후 파이낸스: 일봉, 기업 정보, 재무제표, 조건 검색.
+"""야후 파이낸스: 일봉, 기업 정보, 재무제표, 조건 검색, 목표주가, 기사.
 
 국내 종목은 틀리거나 빠진 값이 있어 engine/korean.py 에서 네이버의 값과 합친다.
 """
 
 import math
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timezone
 from itertools import count
 from typing import Any
 
@@ -30,6 +30,10 @@ _BALANCE_ROWS = {
 }
 
 
+_QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
+_QUOTE_BATCH = 200  # 주소가 너무 길어지지 않는 종목 수
+_NEWS_URL = "https://query1.finance.yahoo.com/v1/finance/search"
+_NEWS_COUNT = 10
 _SCREENER_URL = "https://query1.finance.yahoo.com/v1/finance/screener"
 _SCREENER_PAGE_SIZE = 250  # 한 번에 받을 수 있는 가장 많은 종목 수
 _SCREENER_FIELDS = (
@@ -139,6 +143,65 @@ def fetch_stocks(region: str, minimum: float) -> list[dict[str, Any]]:
     if not found:
         raise ValueError(f"{region} 의 종목 목록이 비어 있다")
     return list(found.values())
+
+
+def fetch_targets(symbols: list[str]) -> list[dict[str, Any]]:
+    """애널리스트의 목표주가가 있는 종목만. 여러 종목을 한 번에 묻는다."""
+    fields = "regularMarketPrice,targetPriceMedian,targetPriceLow,targetPriceHigh"
+    found = []
+    for start in range(0, len(symbols), _QUOTE_BATCH):
+        query = {"symbols": ",".join(symbols[start : start + _QUOTE_BATCH]), "fields": fields, "formatted": "false"}
+        response = YfData().get(_QUOTE_URL, params=query)
+        response.raise_for_status()
+        found += [row for row in map(parse_target, response.json()["quoteResponse"]["result"]) if row]
+    if not found:
+        raise ValueError("목표주가가 비어 있다")
+    return found
+
+
+def parse_target(quote: dict[str, Any]) -> dict[str, Any] | None:
+    names = {"price": "regularMarketPrice", "target": "targetPriceMedian", "low": "targetPriceLow", "high": "targetPriceHigh"}
+    values = {key: _finite(quote.get(name)) for key, name in names.items()}
+    if not all(value and value > 0 for value in values.values()):
+        return None
+    return {"symbol": quote["symbol"], **values}
+
+
+def fetch_analysts(symbol: str) -> dict[str, Any]:
+    return parse_analysts(_request(lambda: yf.Ticker(symbol).info))
+
+
+def parse_analysts(info: dict[str, Any]) -> dict[str, Any]:
+    """목표주가는 중앙값이다. rating 은 1(적극 매수)부터 5(적극 매도)까지다. 의견이 없으면 모두 None 이다."""
+    return {
+        "currency": info.get("currency"),
+        "price": _finite(info.get("currentPrice")),
+        "target": _finite(info.get("targetMedianPrice")),
+        "low": _finite(info.get("targetLowPrice")),
+        "high": _finite(info.get("targetHighPrice")),
+        "count": info.get("numberOfAnalystOpinions"),
+        "rating": _finite(info.get("recommendationMean")),
+    }
+
+
+def fetch_news(symbol: str) -> list[dict[str, str]]:
+    response = YfData().get(_NEWS_URL, params={"q": symbol, "newsCount": _NEWS_COUNT, "quotesCount": 0})
+    response.raise_for_status()
+    return parse_news(response.json(), symbol)
+
+
+def parse_news(payload: dict[str, Any], symbol: str) -> list[dict[str, str]]:
+    """검색 결과에는 관계없는 기사가 섞일 수 있어, 이 종목을 다룬다고 표시된 기사만 쓴다."""
+    return [
+        {
+            "title": item["title"],
+            "source": item["publisher"],
+            "at": datetime.fromtimestamp(item["providerPublishTime"], timezone.utc).isoformat(),
+            "url": item["link"],
+        }
+        for item in payload.get("news", [])
+        if symbol in item.get("relatedTickers", [])
+    ]
 
 
 def _condition(operator: str, *operands: Any) -> dict[str, Any]:

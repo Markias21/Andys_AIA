@@ -73,6 +73,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self.service.market_series(query.get("key", ""))
         if name == "stocks":
             return self.service.stocks(query.get("market", ""))
+        if name == "outlook":
+            return self.service.outlook(query.get("market", ""))
         symbol = query.get("symbol", "")
         if name == "chart":
             return self.service.chart(symbol)
@@ -80,6 +82,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self.service.profile(symbol)
         if name == "financials":
             return self.service.financials(symbol)
+        if name == "analysts":
+            return self.service.analysts(symbol)
+        if name == "news":
+            return self.service.news(symbol)
         if name == "backtest":
             return self.service.backtest(symbol, parse_rules(query))
         raise UserError("없는 주소입니다.", 404)

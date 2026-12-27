@@ -46,6 +46,12 @@ export function change(ratio) {
   return ratio === null ? NONE : `${signed(ratio * 100, one)}%`;
 }
 
+/** 애널리스트 의견의 평균(1~5)을 말로 바꾼다. */
+export function opinion(rating) {
+  if (rating === null) return NONE;
+  return ["적극 매수", "매수", "보유", "매도", "적극 매도"][Math.min(Math.max(Math.round(rating), 1), 5) - 1];
+}
+
 /** 시장 지표의 값. 자릿수가 큰 값은 소수를 뺀다. */
 export function measure(value, unit) {
   const text = (Math.abs(value) >= 10000 ? whole : two).format(value);

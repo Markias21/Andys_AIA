@@ -70,6 +70,20 @@ class ListingTest(unittest.TestCase):
         ]
         self.assertEqual([row["symbol"] for row in screener.us_stocks(rows)], ["GOOGL"])
 
+    def test_upside_only_for_stocks_with_targets(self):
+        quote = {"symbol": "AAA", "regularMarketPrice": 100, "targetPriceMedian": 150, "targetPriceLow": 90, "targetPriceHigh": 200}
+        targets = [yahoo.parse_target(quote)]
+        self.assertIsNone(yahoo.parse_target({**quote, "targetPriceMedian": None}))
+        self.assertIsNone(yahoo.parse_target({**quote, "regularMarketPrice": 0}))
+        stocks = [yahoo.parse_stock(record(symbol, symbol, 10)) for symbol in ("AAA", "BBB")]
+        [found] = screener.with_targets(stocks, targets)
+        self.assertEqual((found["symbol"], found["upside"], found["low"], found["high"]), ("AAA", 0.5, 90.0, 200.0))
+
+    def test_analysts_without_opinions(self):
+        found = yahoo.parse_analysts({"currency": "USD"})
+        self.assertIsNone(screener.upside(found))
+        self.assertIsNone(naver.parse_consensus({"consensusInfo": None}))
+
     def test_service_rejects_unknown_market(self):
         with tempfile.TemporaryDirectory() as folder, self.assertRaises(UserError):
             Service(Cache(Path(folder) / "cache.sqlite")).stocks("jp")

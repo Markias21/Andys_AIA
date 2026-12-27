@@ -108,6 +108,24 @@ export function collectedNote({ collectedAt, isLate }) {
     : el("p", { class: "note" }, `${at}에 모은 값입니다.`);
 }
 
+/** 기사나 리포트의 링크 목록. 주소는 밖에서 온 값이므로 https 만 연다. */
+export function articleList(articles) {
+  const shown = articles.filter(({ url }) => url.startsWith("https://"));
+  if (!shown.length) return el("p", { class: "note" }, "찾은 글이 없습니다.");
+  return el(
+    "ul",
+    { class: "articles" },
+    shown.map(({ title, source, at, url, about }) =>
+      el(
+        "li",
+        {},
+        el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, title),
+        el("small", {}, [about, source, new Date(at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })].filter(Boolean).join(" · ")),
+      ),
+    ),
+  );
+}
+
 export function table(headers, rows) {
   return el(
     "div",
