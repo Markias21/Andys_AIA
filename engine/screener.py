@@ -54,18 +54,11 @@ def us_stocks(yahoo: list[Stock]) -> list[Stock]:
     return list(companies.values())
 
 
-def with_targets(stocks: list[Stock], targets: list[Stock]) -> list[Stock]:
-    """목표주가가 있는 종목만. upside(상승여력)는 지금 가격에서 목표주가까지의 비율이다."""
-    known = {row["symbol"]: row for row in targets}
+def with_targets(stocks: list[Stock], views: dict[str, dict[str, Any]]) -> list[Stock]:
+    """최근의 목표주가가 있는 종목만. views 는 종목별로 모은 의견(engine/opinions.py)이다."""
     kept = ("symbol", "name", "sector", "industry", "market_cap")
     return [
-        {name: stock[name] for name in kept}
-        | {name: known[stock["symbol"]][name] for name in ("price", "target", "low", "high")}
-        | {"upside": upside(known[stock["symbol"]])}
+        {name: stock[name] for name in kept} | {name: views[stock["symbol"]][name] for name in ("price", "windows")}
         for stock in stocks
-        if stock["symbol"] in known
+        if stock["symbol"] in views
     ]
-
-
-def upside(row: dict[str, Any]) -> float | None:
-    return round(row["target"] / row["price"] - 1, 4) if row["target"] and row["price"] else None

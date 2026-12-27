@@ -16,17 +16,22 @@ const belongsTo = (stock, industry) => stock.industry === industry || stock.sect
 export const hasIndustry = (stocks, industry) => stocks.some((stock) => belongsTo(stock, industry));
 
 /** industry 는 산업이나 섹터의 이름이고, 비어 있으면 전체다. 높은 순서로 정렬하며 값을 모르는 종목은 맨 뒤에 둔다. */
-export function selectStocks(stocks, { industry, minMarketCap, hideLosses, onlyShared, sort }) {
+export function selectStocks(stocks, { industry, minMarketCap, hideLosses, sort }) {
   return stocks
     .filter((stock) => !industry || belongsTo(stock, industry))
     .filter((stock) => stock.market_cap >= minMarketCap)
     .filter((stock) => !hideLosses || stock.operating_margin === null || stock.operating_margin >= 0)
-    .filter((stock) => !onlyShared || hasSharedTarget(stock))
     .sort((a, b) => (b[sort] ?? -Infinity) - (a[sort] ?? -Infinity) || b.market_cap - a.market_cap);
 }
 
-/** 목표주가의 최저와 최고가 같으면 한 곳의 의견뿐이라고 본다. 그런 값은 오래된 것일 때가 많다. */
-const hasSharedTarget = ({ low, high }) => low < high;
+// 목표주가가 나온 지 며칠까지 볼지. 기간은 engine/opinions.py 의 WINDOWS_DAYS 와 같다.
+export const OPINION_WINDOWS = [[30, "최근 1개월"], [90, "최근 3개월"], [180, "최근 6개월"]];
+export const DEFAULT_WINDOW = 90;
+
+/** 고른 기간에 증권사 minFirms 곳 이상이 목표주가를 낸 종목. 그 기간의 집계(target, upside, count, latest 등)를 붙인다. */
+export function withinWindow(stocks, days, minFirms) {
+  return stocks.filter(({ windows }) => windows[days]?.count >= minFirms).map((stock) => ({ ...stock, ...stock.windows[days] }));
+}
 
 // 종목이 이보다 적은 산업은 한두 종목에 좌우되므로 순위에서 뺀다.
 export const MIN_STOCKS_TO_RANK = 3;

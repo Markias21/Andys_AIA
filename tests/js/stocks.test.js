@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { findIndustries, industryName } from "../../public/industries.js";
-import { rankIndustries, selectStocks } from "../../public/stocks.js";
+import { rankIndustries, selectStocks, withinWindow } from "../../public/stocks.js";
 
 const stock = (symbol, market_cap, revenue_growth, operating_margin, industry = "Semiconductors", sector = "Technology") => ({
   symbol, market_cap, revenue_growth, operating_margin, industry, sector,
@@ -43,9 +43,11 @@ test("산업별 상승여력은 종목이 셋 이상일 때의 중앙값이다",
   assert.equal(ranked[1].upside, 0.2);
 });
 
-test("목표주가가 하나뿐인 종목을 뺀다", () => {
-  const rows = [{ symbol: "A", market_cap: 1, low: 5, high: 5, upside: 2 }, { symbol: "B", market_cap: 1, low: 4, high: 5, upside: 1 }];
-  const pickShared = (onlyShared) => selectStocks(rows, { minMarketCap: 0, onlyShared, sort: "upside" }).map(({ symbol }) => symbol).join("");
-  assert.equal(pickShared(true), "B");
-  assert.equal(pickShared(false), "AB");
+test("고른 기간에 의견을 낸 증권사가 적은 종목을 뺀다", () => {
+  const rows = [{ symbol: "A", windows: { 90: { count: 1, upside: 2 }, 180: { count: 3, upside: 1 } } }, { symbol: "B", windows: { 180: { count: 1, upside: 5 } } }];
+  const pickRecent = (days, firms) => withinWindow(rows, days, firms).map(({ symbol, upside }) => `${symbol}${upside}`).join("");
+  assert.equal(pickRecent(90, 1), "A2");
+  assert.equal(pickRecent(180, 1), "A1B5");
+  assert.equal(pickRecent(180, 2), "A1");
+  assert.equal(pickRecent(30, 1), "");
 });

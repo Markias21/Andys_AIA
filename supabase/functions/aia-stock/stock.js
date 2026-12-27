@@ -1,5 +1,5 @@
 /**
- * 야후와 네이버의 응답을 화면이 쓰는 모양으로 바꾼다. engine/service.py 의 chart, profile, financials, analysts, news 와 같은 모양이다.
+ * 야후와 네이버의 응답을 화면이 쓰는 모양으로 바꾼다. engine/service.py 의 chart, profile, financials, news 와 같은 모양이다.
  * 네트워크를 쓰지 않는 순수 함수들이라 테스트(Node)에서도 그대로 부른다.
  */
 
@@ -134,31 +134,7 @@ export function parseKorean(payload) {
   };
 }
 
-/* ── 애널리스트 전망과 기사 ─────────────────────────────────── */
-
-export function analystsView(summary, naver, reports) {
-  const { price = {}, financialData = {} } = summary.quoteSummary?.result?.[0] ?? {};
-  const [now, target] = [raw(financialData.currentPrice), raw(financialData.targetMedianPrice)];
-  const consensus = naver.consensusInfo;
-  const mean = Number.parseFloat((consensus?.priceTargetMean ?? "").replaceAll(",", ""));
-  return {
-    currency: price.currency ?? null,
-    price: now,
-    target,
-    low: raw(financialData.targetLowPrice),
-    high: raw(financialData.targetHighPrice),
-    count: raw(financialData.numberOfAnalystOpinions),
-    rating: raw(financialData.recommendationMean),
-    upside: target && now ? round(target / now - 1) : null,
-    consensus: mean ? { target: mean, date: consensus.createDate } : null,
-    reports: reports.map(({ title, brokerName, writeDate, researchId }) => ({
-      title,
-      source: brokerName,
-      at: writeDate,
-      url: `https://m.stock.naver.com/investment/research/company/${researchId}`,
-    })),
-  };
-}
+/* ── 기사 ─────────────────────────────────────────────────── */
 
 /** 같은 사건을 다룬 기사는 묶여 있다. 묶음마다 첫 기사만 쓴다. */
 export function parseKoreanNews(groups) {

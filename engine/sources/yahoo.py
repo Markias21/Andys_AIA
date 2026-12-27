@@ -8,12 +8,14 @@ from collections.abc import Callable
 from datetime import date, datetime, timezone
 from itertools import count
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
 from yfinance.data import YfData
 
 from engine.errors import UserError
+from engine.markets import US
 from engine.settings import HISTORY_YEARS
 
 _NOT_FOUND = "찾을 수 없는 종목입니다. 코드를 확인해 주세요."
@@ -32,6 +34,7 @@ _BALANCE_ROWS = {
 
 _QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
 _QUOTE_BATCH = 200  # 주소가 너무 길어지지 않는 종목 수
+_SUMMARY_URL = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}"
 _NEWS_URL = "https://query1.finance.yahoo.com/v1/finance/search"
 _NEWS_COUNT = 10
 _SCREENER_URL = "https://query1.finance.yahoo.com/v1/finance/screener"
@@ -145,43 +148,45 @@ def fetch_stocks(region: str, minimum: float) -> list[dict[str, Any]]:
     return list(found.values())
 
 
-def fetch_targets(symbols: list[str]) -> list[dict[str, Any]]:
-    """애널리스트의 목표주가가 있는 종목만. 여러 종목을 한 번에 묻는다."""
-    fields = "regularMarketPrice,targetPriceMedian,targetPriceLow,targetPriceHigh"
-    found = []
+def fetch_prices(symbols: list[str]) -> dict[str, float]:
+    """지금 가격. 여러 종목을 한 번에 묻는다. 가격을 모르는 종목은 뺀다."""
+    found = {}
     for start in range(0, len(symbols), _QUOTE_BATCH):
-        query = {"symbols": ",".join(symbols[start : start + _QUOTE_BATCH]), "fields": fields, "formatted": "false"}
+        query = {"symbols": ",".join(symbols[start : start + _QUOTE_BATCH]), "fields": "regularMarketPrice", "formatted": "false"}
         response = YfData().get(_QUOTE_URL, params=query)
         response.raise_for_status()
-        found += [row for row in map(parse_target, response.json()["quoteResponse"]["result"]) if row]
-    if not found:
-        raise ValueError("목표주가가 비어 있다")
+        for quote in response.json()["quoteResponse"]["result"]:
+            price = _finite(quote.get("regularMarketPrice"))
+            if price and price > 0:
+                found[quote["symbol"]] = price
     return found
 
 
-def parse_target(quote: dict[str, Any]) -> dict[str, Any] | None:
-    names = {"price": "regularMarketPrice", "target": "targetPriceMedian", "low": "targetPriceLow", "high": "targetPriceHigh"}
-    values = {key: _finite(quote.get(name)) for key, name in names.items()}
-    if not all(value and value > 0 for value in values.values()):
-        return None
-    return {"symbol": quote["symbol"], **values}
+def fetch_opinions(symbol: str, since: str) -> list[dict[str, Any]]:
+    """미국 종목에 증권사가 낸 목표주가. since 이후의 것만."""
+    params = {"modules": "upgradeDowngradeHistory,defaultKeyStatistics", "formatted": "false"}
+    response = YfData().get(_SUMMARY_URL.format(symbol=symbol), params=params)
+    if response.status_code == 404:
+        return []
+    response.raise_for_status()
+    return [opinion for opinion in parse_opinions(response.json()) if opinion["date"] >= since]
 
 
-def fetch_analysts(symbol: str) -> dict[str, Any]:
-    return parse_analysts(_request(lambda: yf.Ticker(symbol).info))
-
-
-def parse_analysts(info: dict[str, Any]) -> dict[str, Any]:
-    """목표주가는 중앙값이다. rating 은 1(적극 매수)부터 5(적극 매도)까지다. 의견이 없으면 모두 None 이다."""
-    return {
-        "currency": info.get("currency"),
-        "price": _finite(info.get("currentPrice")),
-        "target": _finite(info.get("targetMedianPrice")),
-        "low": _finite(info.get("targetLowPrice")),
-        "high": _finite(info.get("targetHighPrice")),
-        "count": info.get("numberOfAnalystOpinions"),
-        "rating": _finite(info.get("recommendationMean")),
-    }
+def parse_opinions(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """액면분할 전의 목표주가는 조정되어 있지 않아 지금 가격과 비교할 수 없으므로 뺀다."""
+    [result] = payload["quoteSummary"]["result"] or [{}]
+    split = result.get("defaultKeyStatistics", {}).get("lastSplitDate") or 0
+    return [
+        {
+            "firm": row["firm"],
+            "date": datetime.fromtimestamp(row["epochGradeDate"], ZoneInfo(US.timezone)).date().isoformat(),
+            "target": float(row["currentPriceTarget"]),
+            "rating": row.get("toGrade") or None,
+        }
+        for row in result.get("upgradeDowngradeHistory", {}).get("history", [])
+        # 등급만 바꾸고 목표주가를 내지 않으면 0 이다.
+        if row.get("currentPriceTarget") and row["epochGradeDate"] >= split
+    ]
 
 
 def fetch_news(symbol: str) -> list[dict[str, str]]:

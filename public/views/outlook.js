@@ -2,10 +2,10 @@
 
 import { loadNews, loadOutlook } from "../api.js";
 import { articleList, card, choices, collectedNote, el, pending, staleNotice, table, termLabel } from "../dom.js";
-import { change, direction, price } from "../format.js";
+import { change, dateRange, direction, price } from "../format.js";
 import { industryName } from "../industries.js";
-import { DEFAULT_MIN_MARKET_CAP, hasIndustry, marketKey, MARKETS, MIN_STOCKS_TO_RANK, rankIndustries, selectStocks } from "../stocks.js";
-import { checkbox, industrySelect, marketCapSelect } from "./filters.js";
+import { DEFAULT_MIN_MARKET_CAP, hasIndustry, marketKey, MARKETS, MIN_STOCKS_TO_RANK, rankIndustries, DEFAULT_WINDOW, selectStocks, withinWindow } from "../stocks.js";
+import { firmCountSelect, industrySelect, marketCapSelect, windowSelect } from "./filters.js";
 
 const INDUSTRY_PAGE_SIZE = 10;
 const STOCK_PAGE_SIZE = 20;
@@ -13,7 +13,7 @@ const NEWS_STOCKS = 5;
 const NEWS_PER_STOCK = 3;
 
 // 종목을 보고 돌아왔을 때 고른 조건이 남아 있도록 화면 밖에 둔다.
-const chosen = { minMarketCap: { ...DEFAULT_MIN_MARKET_CAP }, onlyShared: true, by: "industry" };
+const chosen = { minMarketCap: { ...DEFAULT_MIN_MARKET_CAP }, window: DEFAULT_WINDOW, minFirms: 2, by: "industry" };
 
 const address = (market, industry) => `#/outlook/${market}${industry ? `/${encodeURIComponent(industry)}` : ""}`;
 
@@ -24,7 +24,7 @@ export function outlookView(market, industry = "") {
     { class: "stack" },
     el("h1", {}, "애널리스트 전망"),
     choices("시장", MARKETS, current, (next) => (location.hash = address(next))),
-    pending(loadOutlook(current), (data) => content(data, current, industry), "전망을 불러오는 중입니다. 처음에는 1분쯤 걸릴 수 있습니다."),
+    pending(loadOutlook(current), (data) => content(data, current, industry), "전망을 불러오는 중입니다. 처음에는 몇 분 걸릴 수 있습니다."),
   );
 }
 
@@ -37,11 +37,12 @@ function content({ stocks, currency, is_stale, ...collected }, market, wanted) {
   let newsOf = "";
 
   function draw() {
-    const conditions = { minMarketCap: chosen.minMarketCap[market], onlyShared: chosen.onlyShared, sort: "upside" };
-    const ranked = rankIndustries(selectStocks(stocks, conditions), hasSectors ? chosen.by : "industry");
+    const conditions = { minMarketCap: chosen.minMarketCap[market], sort: "upside" };
+    const recent = withinWindow(stocks, chosen.window, chosen.minFirms);
+    const ranked = rankIndustries(selectStocks(recent, conditions), hasSectors ? chosen.by : "industry");
     paged(industries, ranked, INDUSTRY_PAGE_SIZE, ["산업", "종목 수", "상승여력"], (row) => industryRow(row, market));
-    const found = selectStocks(stocks, { ...conditions, industry });
-    paged(list, found, STOCK_PAGE_SIZE, ["종목", "현재가", "목표주가", "상승여력"], (stock) => stockRow(stock, currency));
+    const found = selectStocks(recent, { ...conditions, industry });
+    paged(list, found, STOCK_PAGE_SIZE, ["종목", "목표주가", "상승여력"], (stock) => stockRow(stock, currency));
     showNews(found.slice(0, NEWS_STOCKS));
   }
 
@@ -68,7 +69,8 @@ function content({ stocks, currency, is_stale, ...collected }, market, wanted) {
         { class: "rules" },
         industrySelect(stocks, industry, (value) => (location.hash = address(market, value))),
         marketCapSelect(market, chosen.minMarketCap[market], (value) => update(() => (chosen.minMarketCap[market] = value))),
-        checkbox("목표주가가 하나뿐인 종목 빼기", chosen.onlyShared, (isOn) => update(() => (chosen.onlyShared = isOn))),
+        windowSelect(chosen.window, (value) => update(() => (chosen.window = value))),
+        firmCountSelect(chosen.minFirms, (value) => update(() => (chosen.minFirms = value))),
       ),
       el("p", { class: "terms" }, termLabel("상승여력"), termLabel("목표주가")),
     ),
@@ -79,7 +81,7 @@ function content({ stocks, currency, is_stale, ...collected }, market, wanted) {
         el("p", { class: "note" }, `속한 종목의 중앙값입니다. 종목이 ${MIN_STOCKS_TO_RANK}개보다 적은 산업은 뺐습니다.`),
         industries,
       ),
-    card(industry ? `${industryName(industry)}에서 상승여력이 높은 종목` : "상승여력이 높은 종목", list),
+    card(industry ? `${industryName(industry)}에서 상승여력이 높은 종목` : "상승여력이 높은 종목", el("p", { class: "note" }, "상승여력 아래에 의견을 낸 증권사의 수와 발표한 기간을 적었습니다. 종목을 누르면 증권사별 발표일과 목표주가를 볼 수 있습니다."), list),
     card("관련 기사", el("p", { class: "note" }, `위 목록의 앞 ${NEWS_STOCKS}개 종목을 다룬 기사입니다.`), news),
   ].filter(Boolean);
 }
@@ -103,12 +105,11 @@ function industryRow({ key, count, upside }, market) {
   return [el("a", { class: "stock-link", href: address(market, key) }, industryName(key)), `${count}개`, colored(upside)];
 }
 
-function stockRow({ symbol, name, industry, price: now, target, upside }, currency) {
+function stockRow({ symbol, name, industry, price: now, target, count, oldest, latest, upside }, currency) {
   return [
     el("a", { class: "stock-link", href: `#/stock/${symbol}` }, name, el("small", {}, [symbol, industry && industryName(industry)].filter(Boolean).join(" · "))),
-    price(now, currency),
-    price(target, currency),
-    colored(upside),
+    el("span", {}, price(target, currency), el("small", { class: "below" }, `현재 ${price(now, currency)}`)),
+    el("span", {}, colored(upside), el("small", { class: "below" }, `${count}곳 · ${dateRange(oldest, latest)}`)),
   ];
 }
 

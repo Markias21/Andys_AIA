@@ -181,6 +181,7 @@ small { font-size: 12px; color: var(--text-muted); }
 .check input { accent-color: var(--accent); }
 .stock-link { display: block; min-width: 100px; white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
 .stock-link:hover { text-decoration: underline; }
+.below { display: block; white-space: nowrap; }
 .stock-link small { display: block; font-weight: 400; }
 
 .articles { margin: 0; padding: 0; list-style: none; }

@@ -46,12 +46,6 @@ export function change(ratio) {
   return ratio === null ? NONE : `${signed(ratio * 100, one)}%`;
 }
 
-/** 애널리스트 의견의 평균(1~5)을 말로 바꾼다. */
-export function opinion(rating) {
-  if (rating === null) return NONE;
-  return ["적극 매수", "매수", "보유", "매도", "적극 매도"][Math.min(Math.max(Math.round(rating), 1), 5) - 1];
-}
-
 /** 시장 지표의 값. 자릿수가 큰 값은 소수를 뺀다. */
 export function measure(value, unit) {
   const text = (Math.abs(value) >= 10000 ? whole : two).format(value);
@@ -70,3 +64,10 @@ function signed(value, format) {
 
 /** 부호가 붙은 글자의 색. 화면에 보이는 값과 색이 어긋나지 않도록 글자로 정한다. */
 export const direction = (text) => (text.startsWith("+") ? "up" : /^-\d/.test(text) ? "down" : "");
+
+/** 같은 날이면 한 번만 적는다. 26.10.06~12.23 */
+export function dateRange(from, to) {
+  const short = (day) => day.slice(2).replaceAll("-", ".");
+  if (from === to) return short(to);
+  return `${short(from)}~${from.slice(0, 4) === to.slice(0, 4) ? short(to).slice(3) : short(to)}`;
+}

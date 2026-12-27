@@ -9,7 +9,6 @@ const TIMEOUT_MS = 12_000;
 const KEEP_MS = 30 * 60_000;
 const KEEP_ENTRIES = 40;
 const NAVER = "https://m.stock.naver.com/api/stock";
-const REPORT_COUNT = 5;
 const NEWS_COUNT = 10;
 const HISTORY_YEARS = 10;
 const STATEMENTS_FROM = 1_480_000_000; // 2016년 11월. 야후가 주는 가장 오래된 재무제표보다 앞이다
@@ -91,19 +90,7 @@ async function koreanFinancials(symbol) {
   return korean.parseFinancials(Object.fromEntries(await Promise.all(korean.FINANCE_KINDS.map(load))));
 }
 
-const integration = (symbol) => keep(`korean ${symbol}`, () => json(`${NAVER}/${codeOf(symbol)}/integration`));
-const koreanIndicators = async (symbol) => stock.parseKorean(await integration(symbol));
-
-/** 목표주가는 야후, 국내 증권사의 평균과 리포트는 네이버. */
-export async function analysts(symbol) {
-  const isKorean = stock.isKorean(symbol);
-  const [summary, naver, reports] = await Promise.all([
-    quoteSummary(symbol),
-    isKorean ? integration(symbol) : {},
-    isKorean ? json(`https://m.stock.naver.com/api/research/stock/${codeOf(symbol)}?page=1&pageSize=${REPORT_COUNT}`) : [],
-  ]);
-  return stock.analystsView(summary, naver, reports);
-}
+const koreanIndicators = (symbol) => keep(`korean ${symbol}`, async () => stock.parseKorean(await json(`${NAVER}/${codeOf(symbol)}/integration`)));
 
 export const news = (symbol) =>
   keep(`news ${symbol}`, async () => {

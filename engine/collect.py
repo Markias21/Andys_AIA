@@ -106,10 +106,11 @@ def collect(service: Service, store: Store, now: datetime) -> list[str]:
 
     run("시장 지표", [("market", MARKET_KEY), ("market", GOLD_KEY)], (KOSPI, US), lambda: market_rows(service))
     for name, listing in screener.LISTINGS.items():
-        for kind, load in (("stocks", service.stocks), ("outlook", service.outlook)):
-            key = f"{kind}-{name}"  # public/api.js 와 같은 이름
-            rows = lambda key=key, load=load, name=name: [_row("market", key, load(name))]
-            run(key, [("market", key)], (listing.market,), rows)
+        # public/api.js 와 같은 이름. 목표주가의 두 목록은 같은 의견을 쓰므로 함께 모은다.
+        for loads in ({"stocks": service.stocks}, {"targets": service.outlook, "opinions": service.stock_opinions}):
+            keys = {f"{kind}-{name}": load for kind, load in loads.items()}
+            rows = lambda keys=keys, name=name: [_row("market", key, load(name)) for key, load in keys.items()]
+            run(", ".join(keys), [("market", key) for key in keys], (listing.market,), rows)
     for symbol in state["symbols"]:
         targets = [(kind, symbol) for kind in STOCK_KINDS]
         run(symbol, targets, (market_of(symbol),), lambda symbol=symbol: stock_rows(service, symbol))

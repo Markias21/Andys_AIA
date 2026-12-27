@@ -49,7 +49,7 @@ class FakeService:
     def stocks(self, name):
         return {"stocks": [], "currency": "KRW"}
 
-    outlook = stocks
+    outlook = stock_opinions = stocks
 
     def chart(self, symbol):
         if symbol in self._broken:
@@ -85,13 +85,15 @@ class CollectTest(unittest.TestCase):
                 *saved_at(after, "all", ["market"]),
                 *saved_at(after, "gold", ["market"]),
                 *saved_at(before, "stocks-kr", ["market"]),
-                *saved_at(before, "outlook-kr", ["market"]),
-                *saved_at(before, "outlook-us", ["market"]),
+                *saved_at(before, "targets-kr", ["market"]),
+                *saved_at(before, "opinions-kr", ["market"]),
+                *saved_at(before, "targets-us", ["market"]),
+                *saved_at(before, "opinions-us", ["market"]),
                 *saved_at(before, "stocks-us", ["market"]),  # 미국은 아직 새로 마감하지 않았다
             ],
         )
         self.assertEqual(collecting.collect(FakeService(), store, NOW), [])
-        self.assertEqual({key for _, key in store.saved}, {"stocks-kr", "outlook-kr", "005930.KS", "MSFT"})
+        self.assertEqual({key for _, key in store.saved}, {"stocks-kr", "targets-kr", "opinions-kr", "005930.KS", "MSFT"})
         self.assertTrue(store.cleaned)
 
     def test_one_failure_does_not_stop_the_rest(self):

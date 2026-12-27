@@ -17,11 +17,14 @@ _INTEGRATION_URL = "https://m.stock.naver.com/api/stock/{code}/integration"
 _BARS_URL = "https://api.stock.naver.com/chart/domestic/item/{code}/day"
 _FINANCE_URL = "https://m.stock.naver.com/api/stock/{code}/finance/{frequency}"
 _MARKET_INDEX_URL = "https://api.stock.naver.com/marketindex/{category}/{code}/prices"
-_REPORTS_URL = "https://m.stock.naver.com/api/research/stock/{code}"
+_REPORTS_URL = "https://m.stock.naver.com/front-api/research/list"
+_STOCK_REPORTS_URL = "https://m.stock.naver.com/api/research/stock/{code}"
+_REPORT_URL = "https://m.stock.naver.com/api/research/company/{id}"
 _REPORT_PAGE = "https://m.stock.naver.com/investment/research/company/{id}"
 _NEWS_URL = "https://m.stock.naver.com/api/news/stock/{code}"
 _NEWS_COUNT = 10
-_REPORT_COUNT = 5
+_REPORT_PAGE_SIZE = 1000
+_NO_RATING = "없음"
 _RANKING_URL = "https://m.stock.naver.com/api/stocks/marketValue/{market}"
 _INDUSTRIES_URL = "https://m.stock.naver.com/api/stocks/industry"
 _LIST_PAGE_SIZE = 100  # 종목 목록에서 한 번에 받을 수 있는 가장 많은 수
@@ -30,6 +33,9 @@ _NO_INDUSTRY = "기타"  # ETF 와 ETN 이 모인 묶음
 _PAGE_SIZE = 60  # 한 번에 받을 수 있는 가장 많은 날수
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
 _TIMEOUT_SECONDS = 10
+# 리포트처럼 여러 번 묻는 자료를 빨리 받으려고 연결을 다시 쓴다.
+_session = requests.Session()
+_session.headers.update(_HEADERS)
 _UNITS = {"조": 1e12, "억": 1e8}
 _FREQUENCIES = {"annual": "annual", "quarterly": "quarter"}  # 화면의 이름 → 네이버의 이름
 _INCOME_TITLES = {"revenue": "매출액", "operating_income": "영업이익", "net_income": "지배주주순이익"}
@@ -63,31 +69,40 @@ def parse_indicators(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def fetch_consensus(code: str) -> dict[str, Any] | None:
-    return parse_consensus(_get_json(_INTEGRATION_URL.format(code=code)))
+def fetch_reports(since: str, code: str | None = None) -> list[dict[str, Any]]:
+    """since 이후에 나온 증권사 리포트의 목록. 최근 순서다. code 가 없으면 모든 종목이다. 목표주가는 fetch_report 로 따로 받는다."""
+    found: list[dict[str, Any]] = []
+    for page in count(1):
+        params = {"page": str(page), "pageSize": str(_REPORT_PAGE_SIZE)}
+        if code:
+            rows = _get_json(_STOCK_REPORTS_URL.format(code=code), params)
+        else:
+            rows = _get_json(_REPORTS_URL, {**params, "category": "company"})["result"]
+        found += [parse_report_row(row) for row in rows if row["writeDate"] >= since]
+        if len(rows) < _REPORT_PAGE_SIZE or rows[-1]["writeDate"] < since:
+            return found
 
 
-def parse_consensus(payload: dict[str, Any]) -> dict[str, Any] | None:
-    """국내 증권사의 평균 목표주가. 최근 의견이 없으면 None."""
-    info = payload.get("consensusInfo") or {}
-    target = _number(info.get("priceTargetMean"))
-    return {"target": target, "date": info["createDate"]} if target else None
+def parse_report_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {"id": row["researchId"], "code": row["itemCode"], "firm": row["brokerName"], "date": row["writeDate"]}
 
 
-def fetch_reports(code: str) -> list[dict[str, str]]:
-    return parse_reports(_get_json(_REPORTS_URL.format(code=code), {"page": "1", "pageSize": str(_REPORT_COUNT)}))
+def fetch_report(report_id: int) -> dict[str, Any]:
+    return parse_report(_get_json(_REPORT_URL.format(id=report_id)))
 
 
-def parse_reports(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
-    return [
-        {
-            "title": row["title"],
-            "source": row["brokerName"],
-            "at": row["writeDate"],
-            "url": _REPORT_PAGE.format(id=row["researchId"]),
-        }
-        for row in rows
-    ]
+def parse_report(payload: dict[str, Any]) -> dict[str, Any]:
+    """목표주가를 내지 않은 리포트는 target 이 None 이다."""
+    content = payload["researchContent"]
+    rating = content.get("opinion")
+    return {
+        "firm": content["brokerName"],
+        "date": content["writeDate"],
+        "target": _number(content.get("goalPrice")) or None,
+        "rating": None if rating == _NO_RATING else rating,
+        "title": html.unescape(content["title"]),
+        "url": _REPORT_PAGE.format(id=content["researchId"]),
+    }
 
 
 def fetch_news(code: str) -> list[dict[str, str]]:
@@ -226,6 +241,6 @@ def _get_list(url: str, page: int) -> dict[str, Any]:
 
 
 def _get_json(url: str, params: dict[str, str] | None = None) -> Any:
-    response = requests.get(url, params=params, headers=_HEADERS, timeout=_TIMEOUT_SECONDS)
+    response = _session.get(url, params=params, timeout=_TIMEOUT_SECONDS)
     response.raise_for_status()
     return response.json()

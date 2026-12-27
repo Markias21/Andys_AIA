@@ -1,13 +1,14 @@
 """화면이 요청하는 데이터를 조립한다."""
 
 import math
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any
 
 import pandas as pd
 
-from engine import gold, indicators, korean, macro, research, screener
+from engine import gold, indicators, korean, macro, opinions, research, screener
 from engine.backtest import ExitRules
 from engine.cache import Cache, Cached
 from engine.costs import costs_for
@@ -29,6 +30,7 @@ MOVING_AVERAGES = (20, 60, 120)
 BETA_WEEKS = 104
 MIN_BETA_WEEKS = 52
 MACRO_WORKERS = 12
+OPINION_WORKERS = 6
 
 _BAR_COLUMNS = ["date", "open", "high", "low", "close", "adjusted", "volume"]
 
@@ -110,19 +112,70 @@ class Service:
         }
 
     def outlook(self, name: str) -> dict[str, Any]:
-        """한 시장에서 애널리스트의 목표주가가 있는 종목."""
-        listing = self.stocks(name)
-        symbols = [stock["symbol"] for stock in listing["stocks"]]
-        source = self._cache.get(f"targets:{name}", STOCKS_TTL, lambda: yahoo.fetch_targets(symbols))
+        """한 시장에서 최근에 나온 목표주가가 있는 종목."""
+        listing, found = self.stocks(name), self.stock_opinions(name)
         return {
             "currency": listing["currency"],
-            "stocks": screener.with_targets(listing["stocks"], source.value),
-            "is_stale": listing["is_stale"] or source.is_stale,
+            "stocks": screener.with_targets(listing["stocks"], found["stocks"]),
+            "is_stale": listing["is_stale"] or found["is_stale"],
+        }
+
+    def stock_opinions(self, name: str) -> dict[str, Any]:
+        """한 시장의 종목별 목표주가. 의견이 없는 종목은 뺀다."""
+        listing = self.stocks(name)
+        symbols = [stock["symbol"] for stock in listing["stocks"]]
+        collect = self._korean_opinions if name == "kr" else self._us_opinions
+        source = self._cache.get(f"opinions:{name}", STOCKS_TTL, lambda: collect(symbols))
+        prices = self._cache.get(f"prices:{name}", STOCKS_TTL, lambda: yahoo.fetch_prices(list(source.value)))
+        today = date.today()
+        views = {
+            symbol: opinions.view(found, prices.value[symbol], today)
+            for symbol, found in source.value.items()
+            if symbol in prices.value
+        }
+        return {
+            "currency": listing["currency"],
+            "stocks": {symbol: view for symbol, view in views.items() if view["opinions"]},
+            "is_stale": source.is_stale or prices.is_stale,
         }
 
     def analysts(self, symbol: str) -> dict[str, Any]:
-        market_of(symbol)
-        return self._cache.get(f"analysts:{symbol}", PROFILE_TTL, lambda: _fetch_analysts(symbol)).value
+        """한 종목의 목표주가."""
+        market = market_of(symbol)
+        code = korean_code(symbol)
+        found = self._reported_opinions(code)[code] if code else self._us_opinions([symbol]).get(symbol, [])
+        prices = self._cache.get(f"price:{symbol}", BARS_TTL, lambda: yahoo.fetch_prices([symbol])).value
+        if symbol not in prices:
+            raise UserError("지금 가격을 알 수 없어 상승여력을 계산하지 못했습니다.", 502)
+        return {"currency": market.currency, **opinions.view(found, prices[symbol], date.today())}
+
+    def _korean_opinions(self, symbols: list[str]) -> dict[str, list[opinions.Opinion]]:
+        found = self._reported_opinions()
+        return {symbol: found[code] for symbol in symbols if (code := korean_code(symbol)) in found}
+
+    def _reported_opinions(self, code: str | None = None) -> dict[str, list[opinions.Opinion]]:
+        """증권사마다 가장 최근 리포트의 목표주가. 리포트의 내용은 바뀌지 않으므로 한 번만 받는다."""
+        listed = self._cache.get(f"reports:{code or 'all'}", PROFILE_TTL, lambda: naver.fetch_reports(opinions.oldest(date.today()), code)).value
+        by_code: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in listed:
+            by_code[row["code"]].append(row)
+        latest = [(key, row["id"]) for key, rows in by_code.items() for row in opinions.latest_by_firm(rows)]
+        found: dict[str, list[opinions.Opinion]] = defaultdict(list)
+        with ThreadPoolExecutor(OPINION_WORKERS) as pool:
+            reports = pool.map(lambda item: self._cache.get(f"report:{item[1]}", math.inf, lambda: naver.fetch_report(item[1])).value, latest)
+            for (key, _), report in zip(latest, reports, strict=True):
+                if report["target"]:
+                    found[key].append(report)
+        return found
+
+    def _us_opinions(self, symbols: list[str]) -> dict[str, list[opinions.Opinion]]:
+        since = opinions.oldest(date.today())
+
+        def load(symbol: str) -> list[opinions.Opinion]:
+            return self._cache.get(f"opinions:{symbol}", PROFILE_TTL, lambda: yahoo.fetch_opinions(symbol, since)).value
+
+        with ThreadPoolExecutor(OPINION_WORKERS) as pool:
+            return {symbol: found for symbol, found in zip(symbols, pool.map(load, symbols), strict=True) if found}
 
     def news(self, symbol: str) -> list[dict[str, str]]:
         market_of(symbol)
@@ -209,18 +262,6 @@ def _fetch_financials(symbol: str) -> dict[str, Any]:
     financials = yahoo.fetch_financials(symbol)
     code = korean_code(symbol)
     return korean.merge_financials(financials, naver.fetch_financials(code)) if code else financials
-
-
-def _fetch_analysts(symbol: str) -> dict[str, Any]:
-    """목표주가는 야후(목록과 같은 값), 국내 증권사의 평균과 리포트는 네이버."""
-    found = yahoo.fetch_analysts(symbol)
-    code = korean_code(symbol)
-    return {
-        **found,
-        "upside": screener.upside(found),
-        "consensus": naver.fetch_consensus(code) if code else None,
-        "reports": naver.fetch_reports(code) if code else [],
-    }
 
 
 def _history_start() -> date:

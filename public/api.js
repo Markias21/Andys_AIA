@@ -31,10 +31,19 @@ const kept = new Map();
 /** 한 시장("kr", "us")의 종목 목록. */
 export const loadStocks = (market) => keep(`stocks-${market}`, () => loadList("stocks", market));
 
-/** 한 시장에서 애널리스트의 목표주가가 있는 종목 목록. */
-export const loadOutlook = (market) => keep(`outlook-${market}`, () => loadList("outlook", market));
+/** 한 시장에서 최근에 나온 목표주가가 있는 종목 목록. */
+export const loadOutlook = (market) => keep(`targets-${market}`, () => (isLocal ? local("outlook", { market }) : loadList("targets", market)));
 
-export const loadAnalysts = (symbol) => loadLive("analysts", symbol);
+const isKorean = (symbol) => symbol.includes("."); // 미국 종목의 코드에는 점 대신 - 를 쓴다
+
+/** 한 종목의 증권사별 목표주가. 휴대폰에서는 시장 전체를 모아 둔 것에서 찾고, 없으면 null 이다. */
+export async function loadAnalysts(symbol) {
+  if (isLocal) return local("analysts", { symbol });
+  const market = isKorean(symbol) ? "kr" : "us";
+  const { stocks, currency } = await keep(`opinions-${market}`, () => loadList("opinions", market));
+  return stocks[symbol] ? { currency, ...stocks[symbol] } : null;
+}
+
 export const loadNews = (symbol) => keep(`news-${symbol}`, () => loadLive("news", symbol));
 
 const loadLive = (view, symbol) => (isLocal ? local(view, { symbol }) : callFunction("aia-stock", { view, symbol }));

@@ -2,16 +2,25 @@
 
 import { el } from "../dom.js";
 import { industryName, SECTORS } from "../industries.js";
-import { MIN_MARKET_CAPS } from "../stocks.js";
+import { MIN_MARKET_CAPS, OPINION_WINDOWS } from "../stocks.js";
 
 export function industrySelect(stocks, selected, onSelect) {
   return select("산업", industryOptions(stocks, selected), onSelect);
 }
 
 export function marketCapSelect(market, selected, onSelect) {
-  const options = MIN_MARKET_CAPS[market].map(([value, text]) => option(value, text, value === selected));
-  return select("최소 시가총액", options, (value) => onSelect(Number(value)));
+  return numberSelect("최소 시가총액", MIN_MARKET_CAPS[market], selected, onSelect);
 }
+
+function numberSelect(label, items, selected, onSelect) {
+  const options = items.map(([value, text]) => option(value, text, value === selected));
+  return select(label, options, (value) => onSelect(Number(value)));
+}
+
+export const windowSelect = (selected, onSelect) => numberSelect("의견이 나온 시기", OPINION_WINDOWS, selected, onSelect);
+
+const FIRM_COUNTS = [1, 2, 3, 5, 10].map((count) => [count, `${count}곳 이상`]);
+export const firmCountSelect = (selected, onSelect) => numberSelect("의견을 낸 증권사", FIRM_COUNTS, selected, onSelect);
 
 export function checkbox(label, checked, onChange) {
   return el("label", { class: "check" }, el("input", { type: "checkbox", checked, onchange: ({ target }) => onChange(target.checked) }), label);

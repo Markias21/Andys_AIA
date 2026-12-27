@@ -3,8 +3,9 @@
 import { loadAnalysts, loadChart, loadFinancials, loadNews, loadProfile } from "../api.js";
 import { bars, candles, columns, layers, line, timeChart } from "../chart.js";
 import { articleList, card, choices, el, pending, staleNotice, table, termLabel, tile } from "../dom.js";
-import { amount, axisPrice, change, count, direction, number, opinion, percent, price, shortAmount, times } from "../format.js";
+import { amount, axisPrice, change, count, dateRange, direction, number, percent, price, shortAmount, times } from "../format.js";
 import { industryName } from "../industries.js";
+import { DEFAULT_WINDOW, OPINION_WINDOWS } from "../stocks.js";
 import { rememberStock } from "../storage.js";
 import { backtestView } from "./backtest.js";
 import { favoriteButton } from "./favorites.js";
@@ -175,22 +176,47 @@ function indicatorTiles([prices, info, financials]) {
   );
 }
 
-function analystSection({ currency, price: now, target, low, high, count: opinions, rating, upside, consensus, reports }) {
-  if (target === null) return el("p", { class: "note" }, "목표주가를 낸 애널리스트가 없습니다. ETF에는 목표주가가 없습니다.");
-  const difference = change(upside);
+function analystSection(found) {
+  if (!found?.opinions.length) return el("p", { class: "note" }, "최근 6개월 안에 목표주가를 낸 증권사를 찾지 못했습니다. ETF에는 목표주가가 없습니다.");
+  const slot = el("div", { class: "stack" });
+  const show = (days) => slot.replaceChildren(...opinionsWithin(found, days));
+  // 최근 3개월의 의견이 없으면 있는 기간을 먼저 보여준다.
+  const first = found.windows[DEFAULT_WINDOW] ? DEFAULT_WINDOW : OPINION_WINDOWS.at(-1)[0];
+  show(first);
+  return [choices("의견이 나온 시기", OPINION_WINDOWS, first, show), slot];
+}
+
+function opinionsWithin({ currency, price: now, windows, opinions }, days) {
+  const summary = windows[days];
+  if (!summary) return [el("p", { class: "note" }, "이 기간에 나온 목표주가가 없습니다.")];
+  const colored = (ratio) => el("span", { class: direction(change(ratio)) }, change(ratio));
   return [
     el(
       "div",
       { class: "tiles" },
-      tile(termLabel("상승여력"), el("span", { class: direction(difference) }, difference), `현재 ${price(now, currency)}`),
-      tile(termLabel("목표주가"), price(target, currency), opinions && `애널리스트 ${opinions}명의 중앙값`),
-      tile("목표주가 범위", `${axisPrice(low, currency)} ~ ${axisPrice(high, currency)}`),
-      tile(termLabel("투자의견"), opinion(rating), rating !== null && `평균 ${number(rating)}점`),
+      tile(termLabel("상승여력"), colored(summary.upside), `현재 ${price(now, currency)}`),
+      tile(termLabel("목표주가"), price(summary.target, currency), `증권사 ${summary.count}곳의 중앙값`),
+      tile("목표주가 범위", `${axisPrice(summary.low, currency)} ~ ${axisPrice(summary.high, currency)}`),
+      tile("발표일", dateRange(summary.oldest, summary.latest)),
     ),
-    consensus && el("p", { class: "note" }, `네이버 증권이 ${consensus.date}에 집계한 국내 증권사의 평균 목표주가는 ${price(consensus.target, currency)}입니다.`),
-    reports.length > 0 && el("h3", {}, "증권사 리포트"),
-    reports.length > 0 && articleList(reports),
-  ].filter(Boolean);
+    el(
+      "div",
+      { class: "listing" },
+      table(
+        ["증권사", "발표일", "목표주가", "상승여력", termLabel("투자의견")],
+        opinions.slice(0, summary.count).map(({ firm, date, target, upside, rating, url }) => [
+          url ? el("a", { href: url, target: "_blank", rel: "noopener" }, firm) : firm,
+          date,
+          price(target, currency),
+          colored(upside),
+          rating ?? "-",
+        ]),
+      ),
+    ),
+    el("p", { class: "note" }, currency === "KRW"
+      ? "네이버 증권에 올라온 증권사 리포트에서 증권사마다 가장 최근 값만 썼습니다. 증권사를 누르면 리포트를 볼 수 있습니다. 이곳에 리포트를 올리지 않는 증권사는 빠져 있습니다."
+      : "야후 파이낸스가 모은 증권사별 의견에서 증권사마다 가장 최근 값만 썼습니다."),
+  ];
 }
 
 function debtRatio(period) {
