@@ -109,7 +109,7 @@ function stockRow({ symbol, name, industry, price: now, target, count, oldest, l
   return [
     el("a", { class: "stock-link", href: `#/stock/${symbol}` }, name, el("small", {}, [symbol, industry && industryName(industry)].filter(Boolean).join(" · "))),
     el("span", {}, price(target, currency), el("small", { class: "below" }, `현재 ${price(now, currency)}`)),
-    el("span", {}, colored(upside), el("small", { class: "below" }, `${count}곳 · ${dateRange(oldest, latest)}`)),
+    el("span", {}, colored(upside), el("small", { class: "below" }, `증권사 ${count}곳`), el("small", { class: "below" }, dateRange(oldest, latest))),
   ];
 }
 
