@@ -7,6 +7,7 @@ GitHub Actions 가 한 시간마다 실행한다(.github/workflows/collect.yml).
 import logging
 import os
 import sys
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
@@ -28,8 +29,14 @@ MARKET_KEY = "all"
 
 _AUDIENCE = "andys-aia-collect"  # supabase/functions/aia-collect/github.js 와 같은 값
 _TIMEOUT_SECONDS = 60
+# Supabase 는 가끔 'JWT issued at future' 같은 일시적인 오류로 답한다. 다시 보내기 전에 기다릴 시간이다.
+_RETRY_DELAYS_SECONDS = (5, 15, 45)
 
 Row = dict[str, Any]
+
+
+class _ServerError(RuntimeError):
+    """잠시 뒤에 다시 보내면 성공할 수 있는 오류."""
 
 
 class Store:
@@ -50,10 +57,21 @@ class Store:
         self._send("DELETE")
 
     def _send(self, method: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """서버의 오류와 끊긴 연결은 다시 시도한다. 세 요청 모두 여러 번 보내도 결과가 같다."""
+        for delay in _RETRY_DELAYS_SECONDS:
+            try:
+                return self._send_once(method, body)
+            except (_ServerError, requests.ConnectionError, requests.Timeout) as failure:
+                log.warning("%s 요청 실패, %d초 뒤에 다시 시도: %s", method, delay, failure)
+                time.sleep(delay)
+        return self._send_once(method, body)
+
+    def _send_once(self, method: str, body: dict[str, Any] | None) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {self._token()}"}
         response = requests.request(method, self._url, json=body, headers=headers, timeout=_TIMEOUT_SECONDS)
         if not response.ok:
-            raise RuntimeError(f"aia-collect 가 {response.status_code} 로 답했다: {response.text[:200]}")
+            error = _ServerError if response.status_code >= 500 else RuntimeError
+            raise error(f"aia-collect 가 {response.status_code} 로 답했다: {response.text[:200]}")
         return response.json()
 
     def _token(self) -> str:

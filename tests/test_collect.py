@@ -3,6 +3,9 @@ import re
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
+
+import requests
 
 from engine import collect as collecting
 from engine.errors import UserError
@@ -103,6 +106,48 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(settled(KOSPI, 2026, 12, 28, 6, 59), datetime(2026, 12, 25, 7, tzinfo=timezone.utc))
         self.assertEqual(settled(US, 2026, 12, 28, 21, 30), datetime(2026, 12, 28, 21, 30, tzinfo=timezone.utc))
         self.assertEqual(settled(US, 2026, 7, 1, 21), datetime(2026, 7, 1, 20, 30, tzinfo=timezone.utc))
+
+
+def answer(status, body):
+    response = requests.Response()
+    response.status_code = status
+    response._content = json.dumps(body).encode()
+    return response
+
+
+class RetryTest(unittest.TestCase):
+    CLOCK_ERROR = answer(502, {"message": "JWT issued at future"})
+
+    def setUp(self):
+        self.sleep = self.patch("engine.collect.time.sleep")
+        self.request = self.patch("engine.collect.requests.request")
+        self.token = self.patch("engine.collect.requests.get", return_value=answer(200, {"value": "token"}))
+        self.store = collecting.Store("https://example.test", "https://token.test", "secret")
+
+    def patch(self, target, **options):
+        patcher = mock.patch(target, **options)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def test_retries_temporary_failures_with_a_new_token(self):
+        self.request.side_effect = [self.CLOCK_ERROR, requests.ConnectionError("끊김"), answer(200, {"symbols": []})]
+        with self.assertLogs("engine.collect", "WARNING"):
+            self.assertEqual(self.store.state(), {"symbols": []})
+        self.assertEqual(self.token.call_count, 3)
+        self.assertEqual([call.args[0] for call in self.sleep.call_args_list], [5, 15])
+
+    def test_gives_up_after_the_last_retry(self):
+        self.request.return_value = self.CLOCK_ERROR
+        with self.assertLogs("engine.collect", "WARNING"), self.assertRaisesRegex(RuntimeError, "JWT issued at future"):
+            self.store.state()
+        self.assertEqual(self.request.call_count, 4)
+
+    def test_does_not_retry_a_refusal(self):
+        self.request.return_value = answer(403, {"message": "허용되지 않은 요청입니다."})
+        with self.assertRaisesRegex(RuntimeError, "403"):
+            self.store.state()
+        self.assertEqual(self.request.call_count, 1)
+        self.sleep.assert_not_called()
 
 
 class SharedValuesTest(unittest.TestCase):
