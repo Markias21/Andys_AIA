@@ -43,6 +43,9 @@ class FakeService:
     def market_series(self, key):
         return {"key": key}
 
+    def stocks(self, name):
+        return {"stocks": [], "currency": "KRW"}
+
     def chart(self, symbol):
         if symbol in self._broken:
             raise UserError("받지 못했습니다.", 502)
@@ -75,10 +78,12 @@ class CollectTest(unittest.TestCase):
                 *saved_at(after, "000660.KS"),
                 *saved_at(before, "AAPL"),  # 미국은 아직 새로 마감하지 않았다
                 *saved_at(after, "all", ["market"]),
+                *saved_at(before, "stocks-kr", ["market"]),
+                *saved_at(before, "stocks-us", ["market"]),  # 미국은 아직 새로 마감하지 않았다
             ],
         )
         self.assertEqual(collecting.collect(FakeService(), store, NOW), [])
-        self.assertEqual({key for _, key in store.saved}, {"005930.KS", "MSFT"})
+        self.assertEqual({key for _, key in store.saved}, {"stocks-kr", "005930.KS", "MSFT"})
         self.assertTrue(store.cleaned)
 
     def test_one_failure_does_not_stop_the_rest(self):

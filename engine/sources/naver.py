@@ -1,6 +1,8 @@
 """네이버 증권: 한글 종목 검색, 국내 종목의 일봉과 실적과 투자 지표, 국채 금리와 금현물."""
 
+import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from itertools import count
 from typing import Any
@@ -14,6 +16,11 @@ _INTEGRATION_URL = "https://m.stock.naver.com/api/stock/{code}/integration"
 _BARS_URL = "https://api.stock.naver.com/chart/domestic/item/{code}/day"
 _FINANCE_URL = "https://m.stock.naver.com/api/stock/{code}/finance/{frequency}"
 _MARKET_INDEX_URL = "https://api.stock.naver.com/marketindex/{category}/{code}/prices"
+_RANKING_URL = "https://m.stock.naver.com/api/stocks/marketValue/{market}"
+_INDUSTRIES_URL = "https://m.stock.naver.com/api/stocks/industry"
+_LIST_PAGE_SIZE = 100  # 종목 목록에서 한 번에 받을 수 있는 가장 많은 수
+_LIST_WORKERS = 4
+_NO_INDUSTRY = "기타"  # ETF 와 ETN 이 모인 묶음
 _PAGE_SIZE = 60  # 한 번에 받을 수 있는 가장 많은 날수
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
 _TIMEOUT_SECONDS = 10
@@ -101,6 +108,53 @@ def parse_market_index(rows: list[dict[str, Any]]) -> list[tuple[str, float]]:
     return [(row["localTradedAt"][:10], float(row["closePrice"].replace(",", ""))) for row in rows]
 
 
+def fetch_ranking(minimum: float) -> list[list[Any]]:
+    """[종목 코드, 이름, 시가총액]. 코스피와 코스닥에서 시가총액이 minimum 이상인 주식."""
+
+    def ranking(market: str) -> list[list[Any]]:
+        found = []
+        for page in count(1):
+            stocks = _get_list(_RANKING_URL.format(market=market), page)["stocks"]
+            found += parse_ranking(stocks, market, minimum)
+            # 시가총액이 큰 순서로 준다.
+            if len(stocks) < _LIST_PAGE_SIZE or float(stocks[-1]["marketValueRaw"]) < minimum:
+                return found
+
+    with ThreadPoolExecutor() as pool:
+        found = [row for rows in pool.map(ranking, ("KOSPI", "KOSDAQ")) for row in rows]
+    if not found:
+        raise ValueError("시가총액 순위가 비어 있다")
+    return found
+
+
+def parse_ranking(stocks: list[dict[str, Any]], market: str, minimum: float) -> list[list[Any]]:
+    """ETF 와 ETN 은 뺀다."""
+    rows = [
+        [yahoo_symbol(item["itemCode"], market, "KOR"), item["stockName"], float(item["marketValueRaw"])]
+        for item in stocks
+        if item["stockEndType"] == "stock"
+    ]
+    return [row for row in rows if row[0] and row[2] >= minimum]
+
+
+def fetch_industries() -> dict[str, str]:
+    """종목 코드 → 업종 이름."""
+    groups = _get_list(_INDUSTRIES_URL, 1)["groups"]
+    pages = [
+        (group, page)
+        for group in groups
+        if group["name"] != _NO_INDUSTRY
+        for page in range(1, math.ceil(group["totalCount"] / _LIST_PAGE_SIZE) + 1)
+    ]
+
+    def codes(target: tuple[dict[str, Any], int]) -> dict[str, str]:
+        group, page = target
+        return {item["itemCode"]: group["name"] for item in _get_list(f"{_INDUSTRIES_URL}/{group['no']}", page)["stocks"]}
+
+    with ThreadPoolExecutor(_LIST_WORKERS) as pool:
+        return {code: name for found in pool.map(codes, pages) for code, name in found.items()}
+
+
 def _number(text: str | None) -> float | None:
     """ "1,234.5배" → 1234.5. 값이 없거나("-", "N/A") 숫자가 아니면 None."""
     if text is None:
@@ -115,6 +169,10 @@ def parse_amount(text: str | None) -> float | None:
     """ "1,075조 1,306억" → 1075130600000000.0"""
     parts = re.findall(r"([\d,]+)(조|억)", text or "")
     return sum(float(digits.replace(",", "")) * _UNITS[unit] for digits, unit in parts) or None
+
+
+def _get_list(url: str, page: int) -> dict[str, Any]:
+    return _get_json(url, {"page": str(page), "pageSize": str(_LIST_PAGE_SIZE)})
 
 
 def _get_json(url: str, params: dict[str, str] | None = None) -> Any:

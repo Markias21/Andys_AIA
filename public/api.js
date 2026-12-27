@@ -24,6 +24,26 @@ export async function loadMarket() {
   return { indicators: payload, ...collected };
 }
 
+// 목록이 커서 화면을 오갈 때마다 다시 받지 않는다.
+const STOCKS_KEPT_MS = 60 * 60 * 1000;
+const keptStocks = new Map();
+
+/** 한 시장("kr", "us")의 종목 목록. */
+export function loadStocks(market) {
+  const kept = keptStocks.get(market);
+  if (kept && Date.now() - kept.at < STOCKS_KEPT_MS) return kept.stocks;
+  const stocks = fetchStocks(market);
+  keptStocks.set(market, { stocks, at: Date.now() });
+  stocks.catch(() => keptStocks.delete(market));
+  return stocks;
+}
+
+async function fetchStocks(market) {
+  if (isLocal) return local("stocks", { market });
+  const { payload, ...collected } = await requireSnapshot("market", `stocks-${market}`, "아직 모아 둔 종목 목록이 없습니다.");
+  return { ...payload, ...collected };
+}
+
 export async function loadMarketSeries(key) {
   if (isLocal) return local("market/series", { key });
   return (await requireSnapshot("series", key, "모아 둔 값이 없는 지표입니다.")).payload;

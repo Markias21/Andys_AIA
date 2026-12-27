@@ -12,20 +12,6 @@ const RANGES = [[63, "3개월"], [126, "6개월"], [252, "1년"], [756, "3년"],
 const DEFAULT_RANGE = 126;
 const RECENT_DAYS = 20;
 
-const SECTORS = {
-  Technology: "기술",
-  "Financial Services": "금융",
-  Healthcare: "헬스케어",
-  "Consumer Cyclical": "경기소비재",
-  "Consumer Defensive": "필수소비재",
-  Industrials: "산업재",
-  "Communication Services": "커뮤니케이션",
-  Energy: "에너지",
-  "Basic Materials": "소재",
-  "Real Estate": "부동산",
-  Utilities: "유틸리티",
-};
-
 export function stockView(symbol, tab) {
   const chart = loadChart(symbol);
   const profile = loadProfile(symbol);
@@ -51,7 +37,7 @@ function heading(symbol, prices, info) {
   const close = prices.close.at(-1);
   const before = prices.close.at(-2);
   const difference = change(close / before - 1);
-  const place = [info.market, symbol, SECTORS[info.sector] ?? info.sector, info.industry, info.is_etf && "ETF"];
+  const place = [info.market, symbol, info.sector && industryName(info.sector), info.industry && industryName(info.industry), info.is_etf && "ETF"];
   return el(
     "div",
     { class: "heading" },

@@ -71,6 +71,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self.service.market()
         if name == "market/series":
             return self.service.market_series(query.get("key", ""))
+        if name == "stocks":
+            return self.service.stocks(query.get("market", ""))
         symbol = query.get("symbol", "")
         if name == "chart":
             return self.service.chart(symbol)

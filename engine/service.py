@@ -7,13 +7,21 @@ from typing import Any
 
 import pandas as pd
 
-from engine import indicators, korean, macro, research
+from engine import indicators, korean, macro, research, screener
 from engine.backtest import ExitRules
 from engine.cache import Cache, Cached
 from engine.costs import costs_for
 from engine.errors import UserError
 from engine.markets import Market, korean_code, last_settled_day, market_of
-from engine.settings import BARS_TTL, FINANCIALS_TTL, HISTORY_YEARS, PROFILE_TTL, SEARCH_TTL
+from engine.settings import (
+    BARS_TTL,
+    FINANCIALS_TTL,
+    HISTORY_YEARS,
+    INDUSTRIES_TTL,
+    PROFILE_TTL,
+    SEARCH_TTL,
+    STOCKS_TTL,
+)
 from engine.sources import naver, yahoo
 
 MOVING_AVERAGES = (20, 60, 120)
@@ -73,6 +81,32 @@ class Service:
         bars, source = self._bars(symbol, market)
         costs = costs_for(market, self._info(symbol).value["is_etf"])
         return {**research.compare(adjust_for_dividends(bars), costs, rules), "is_stale": source.is_stale}
+
+    def stocks(self, name: str) -> dict[str, Any]:
+        """한 시장의 종목 목록. 거르고 정렬하는 것은 화면이 한다."""
+        listing = screener.LISTINGS.get(name)
+        if listing is None:
+            raise UserError("없는 시장입니다.", 404)
+        minimum = listing.min_market_cap
+        if listing.market.is_korean:
+            floor = minimum * screener.YAHOO_MARGIN
+            requests = [
+                ("ranking:kr", STOCKS_TTL, lambda: naver.fetch_ranking(minimum)),
+                ("industries:kr", INDUSTRIES_TTL, naver.fetch_industries),
+                ("stocks:kr", STOCKS_TTL, lambda: yahoo.fetch_stocks(listing.region, floor)),
+            ]
+            combine = screener.korean_stocks
+        else:
+            requests = [("stocks:us", STOCKS_TTL, lambda: yahoo.fetch_stocks(listing.region, minimum))]
+            combine = screener.us_stocks
+        with ThreadPoolExecutor() as pool:
+            sources = list(pool.map(lambda request: self._cache.get(*request), requests))
+        stocks = combine(*(source.value for source in sources))
+        return {
+            "currency": listing.market.currency,
+            "stocks": stocks,
+            "is_stale": any(source.is_stale for source in sources),
+        }
 
     def market(self) -> list[dict[str, Any]]:
         """모든 시장 지표의 요약. 받지 못한 지표는 오류만 담고 나머지는 그대로 보여준다."""

@@ -14,7 +14,7 @@ from typing import Any
 
 import requests
 
-from engine import macro
+from engine import macro, screener
 from engine.backtest import ExitRules
 from engine.cache import Cache
 from engine.errors import UserError
@@ -104,6 +104,10 @@ def collect(service: Service, store: Store, now: datetime) -> list[str]:
             failed.append(name)
 
     run("시장 지표", [("market", MARKET_KEY)], (KOSPI, US), lambda: market_rows(service))
+    for name, listing in screener.LISTINGS.items():
+        key = f"stocks-{name}"  # public/api.js 와 같은 이름
+        rows = lambda name=name, key=key: [_row("market", key, service.stocks(name))]
+        run(f"종목 목록({name})", [("market", key)], (listing.market,), rows)
     for symbol in state["symbols"]:
         targets = [(kind, symbol) for kind in STOCK_KINDS]
         run(symbol, targets, (market_of(symbol),), lambda symbol=symbol: stock_rows(service, symbol))

@@ -1,4 +1,4 @@
-"""야후 파이낸스: 일봉, 기업 정보, 재무제표.
+"""야후 파이낸스: 일봉, 기업 정보, 재무제표, 조건 검색.
 
 국내 종목은 틀리거나 빠진 값이 있어 engine/korean.py 에서 네이버의 값과 합친다.
 """
@@ -6,10 +6,12 @@
 import math
 from collections.abc import Callable
 from datetime import date
+from itertools import count
 from typing import Any
 
 import pandas as pd
 import yfinance as yf
+from yfinance.data import YfData
 
 from engine.errors import UserError
 from engine.settings import HISTORY_YEARS
@@ -26,6 +28,22 @@ _BALANCE_ROWS = {
     "liabilities": ("Total Liabilities Net Minority Interest",),
     "equity": ("Stockholders Equity",),
 }
+
+
+_SCREENER_URL = "https://query1.finance.yahoo.com/v1/finance/screener"
+_SCREENER_PAGE_SIZE = 250  # 한 번에 받을 수 있는 가장 많은 종목 수
+_SCREENER_FIELDS = (
+    "ticker",
+    "companyshortname",
+    "sector",
+    "industry",
+    "intradaymarketcap",
+    "totalrevenues.lasttwelvemonths",
+    "totalrevenues1yrgrowth.lasttwelvemonths",
+    "operatingincome.lasttwelvemonths",
+)
+# 뉴욕증권거래소, 나스닥, NYSE American. 장외시장에는 외국 회사가 겹쳐 나오므로 쓰지 않는다.
+_US_EXCHANGES = ("NYQ", "NMS", "NGM", "NCM", "ASE")
 
 
 def fetch_bars(symbol: str) -> list[list[Any]]:
@@ -92,6 +110,57 @@ def parse_statements(income: pd.DataFrame, balance: pd.DataFrame) -> list[dict[s
         if row["revenue"] is not None or row["net_income"] is not None:
             periods.append(row)
     return periods
+
+
+def fetch_stocks(region: str, minimum: float) -> list[dict[str, Any]]:
+    """시가총액이 minimum 보다 큰 주식. yf.screen 은 매출과 이익을 주지 않아 같은 주소를 직접 부른다."""
+    conditions = [_condition("EQ", "region", region), _condition("GT", "intradaymarketcap", minimum)]
+    if region == "us":
+        conditions.append(_condition("OR", *(_condition("EQ", "exchange", name) for name in _US_EXCHANGES)))
+    found: dict[str, dict[str, Any]] = {}
+    for offset in count(0, _SCREENER_PAGE_SIZE):
+        body = {
+            "offset": offset,
+            "size": _SCREENER_PAGE_SIZE,
+            "sortField": "intradaymarketcap",
+            "sortType": "DESC",
+            "quoteType": "EQUITY",
+            "query": _condition("AND", *conditions),
+            "userId": "",
+            "userIdType": "guid",
+            "includeFields": _SCREENER_FIELDS,
+        }
+        response = YfData().post(_SCREENER_URL, body=body, params={"formatted": "false", "useRecordsResponse": "true"})
+        response.raise_for_status()
+        result = response.json()["finance"]["result"][0]
+        found |= {row["symbol"]: row for row in map(parse_stock, result["records"])}
+        if not result["records"] or offset + _SCREENER_PAGE_SIZE >= result["total"]:
+            break
+    if not found:
+        raise ValueError(f"{region} 의 종목 목록이 비어 있다")
+    return list(found.values())
+
+
+def _condition(operator: str, *operands: Any) -> dict[str, Any]:
+    return {"operator": operator, "operands": operands}
+
+
+def parse_stock(record: dict[str, Any]) -> dict[str, Any]:
+    """성장률과 이익률은 최근 12개월의 비율(0.1 = 10%)이다."""
+    revenue = _finite(record.get("totalRevenueLtm"))
+    income = _finite(record.get("operatingIncomeLtm"))
+    growth = _finite(record.get("totalRevenue1YrGrowthPercentLtm"))
+    industry = record.get("industry")
+    return {
+        "symbol": record["ticker"],
+        "name": record["companyName"],
+        "sector": record.get("sector"),
+        # 기업 정보(fetch_info)와 같은 표기로 맞춘다.
+        "industry": industry and industry.replace("—", " - "),
+        "market_cap": float(record["marketCap"]),
+        "revenue_growth": None if growth is None else round(growth / 100, 4),
+        "operating_margin": round(income / revenue, 4) if income is not None and revenue and revenue > 0 else None,
+    }
 
 
 def _request[T](send: Callable[[], T]) -> T:
