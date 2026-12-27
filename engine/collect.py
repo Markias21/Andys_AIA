@@ -1,6 +1,6 @@
 """시장 지표와 즐겨찾기한 종목의 결과를 미리 계산해 Supabase 에 올린다.
 
-GitHub Actions 가 한 시간마다 실행한다(.github/workflows/collect.yml). 마지막으로 모은 뒤에 장이 마감된 것과
+GitHub Actions 가 15분마다 실행한다(.github/workflows/collect.yml). 마지막으로 모은 뒤에 장이 마감된 것과
 새로 즐겨찾기한 종목만 계산한다. 실패한 것은 저장하지 않으므로 다음 실행에서 다시 시도한다.
 """
 

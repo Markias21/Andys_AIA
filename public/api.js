@@ -35,7 +35,7 @@ export async function loadBacktest(symbol, rules) {
   const { payload, ...collected } = await requireSnapshot(
     "backtest",
     symbol,
-    "휴대폰에서는 즐겨찾기한 종목의 백테스트를 볼 수 있습니다. 즐겨찾기에 추가하면 한두 시간 안에 계산됩니다.",
+    "휴대폰에서는 즐겨찾기한 종목의 백테스트를 볼 수 있습니다. 즐겨찾기에 추가하면 다음 자동 수집 때 계산되며, 몇 시간 걸릴 수 있습니다.",
   );
   if (payload.error) throw new ApiError(payload.error);
   return { ...payload, ...collected };
