@@ -207,6 +207,10 @@ th { color: var(--text-soft); font-size: 13px; font-weight: 500; }
 th:first-child, td:first-child { text-align: left; padding-left: 0; }
 .pick { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .pick span { display: flex; flex-direction: column; }
+@media (max-width: 640px) {
+  /* 이름을 줄바꿈해 수익률이 처음부터 보이게 한다. */
+  .pick span { width: 118px; white-space: normal; }
+}
 .pick input { accent-color: var(--accent); }
 /* 수준 표시 */
 .level { padding: 1px 7px; border-radius: 6px; background: var(--sunken); color: var(--text-soft); font-size: 12px; font-weight: 500; white-space: nowrap; }
