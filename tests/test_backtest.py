@@ -6,7 +6,7 @@ from engine.backtest import ExitRules, hold, measure, simulate
 from engine.costs import KOREAN_COMMISSION, KOREAN_SELL_TAX, Costs, costs_for
 from engine.errors import UserError
 from engine.markets import KOSPI, US
-from engine.research import MIN_BARS, compare
+from engine.research import MIN_BARS, compare, fold_edges
 from tests.samples import bars_from, random_bars
 
 FREE = Costs(0, 0, 0)
@@ -69,17 +69,34 @@ class CompareTest(unittest.TestCase):
         costs = costs_for(KOSPI, is_etf=False)
         self.assertEqual(compare(bars, costs, rules), compare(bars, costs, rules))
 
-    def test_choice_does_not_depend_on_test_period(self):
+    def test_results_do_not_change_when_the_future_does(self):
         bars = random_bars(1500)
-        original = compare(bars, FREE, ExitRules())
-        split = original["benchmark"]["test"]["dates"][0]
+        edges = fold_edges(1500)
+        before = compare(bars, FREE, ExitRules())
         changed = bars.copy()
-        changed.loc[split:] = changed.loc[split:].to_numpy()[::-1]
+        changed.iloc[edges[2] :] = changed.iloc[edges[2] :].to_numpy()[::-1] * 3
         after = compare(changed, FREE, ExitRules())
-        self.assertEqual(original["best_in_train"], after["best_in_train"])
-        for before, now in zip(original["strategies"], after["strategies"]):
-            self.assertEqual((before["setting"], before["train"]), (now["setting"], now["train"]))
-        self.assertNotEqual(original["benchmark"]["test"], after["benchmark"]["test"])
+        known = edges[2] - edges[0]
+        for one, other in zip([before["follow"], *before["strategies"]], [after["follow"], *after["strategies"]], strict=True):
+            self.assertEqual(one["equity"][:known], other["equity"][:known])
+            self.assertEqual(one["folds"][:2], other["folds"][:2])
+            # 세 번째 구간의 설정도 그 전까지의 값으로만 고른다.
+            self.assertEqual(one["folds"][2]["setting"], other["folds"][2]["setting"])
+        self.assertNotEqual(before["benchmark"]["equity"], after["benchmark"]["equity"])
+
+    def test_folds_cover_the_period_and_multiply_to_the_total(self):
+        result = compare(random_bars(1700), costs_for(US, is_etf=False), ExitRules(max_days=126))
+        for study in (result["follow"], *result["strategies"]):
+            folds = study["folds"]
+            self.assertEqual((folds[0]["start"], folds[-1]["end"]), (study["dates"][0], study["dates"][-1]))
+            self.assertAlmostEqual(np.prod([1 + fold["profit"] for fold in folds]) - 1, study["metrics"]["total_return"], 3)
+            self.assertEqual(sum(fold["trades"] for fold in folds), len(study["trades"]))
+            self.assertEqual(study["wins"], sum(fold["profit"] > fold["hold"] for fold in folds))
+
+    def test_short_last_fold_is_merged(self):
+        self.assertEqual(fold_edges(MIN_BARS), [624, 876])
+        self.assertEqual(fold_edges(MIN_BARS + 125), [624, 1001])
+        self.assertEqual(fold_edges(MIN_BARS + 126), [624, 876, 1002])
 
     def test_short_history_is_refused(self):
         with self.assertRaises(UserError):

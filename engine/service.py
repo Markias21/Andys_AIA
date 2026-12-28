@@ -4,6 +4,8 @@ import math
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -33,6 +35,8 @@ MIN_BETA_WEEKS = 52
 MACRO_WORKERS = 12
 REPORT_WORKERS = 6
 
+_METHOD_KEY = "backtest-method"
+_METHOD_FILES = ("strategies.py", "indicators.py", "backtest.py", "research.py", "costs.py")
 _BAR_COLUMNS = ["date", "open", "high", "low", "close", "adjusted", "volume"]
 
 
@@ -79,6 +83,13 @@ class Service:
     def financials(self, symbol: str) -> dict[str, Any]:
         market_of(symbol)
         return self._financials(symbol).value
+
+    def is_backtest_changed(self) -> bool:
+        """마지막으로 모은 뒤에 전략이나 계산 방법이 바뀌었는지."""
+        return self._cache.read(_METHOD_KEY) != _backtest_method()
+
+    def remember_backtest(self) -> None:
+        self._cache.write(_METHOD_KEY, _backtest_method())
 
     def backtest(self, symbol: str, rules: ExitRules) -> dict[str, Any]:
         market = market_of(symbol)
@@ -270,6 +281,12 @@ def _fetch_financials(symbol: str) -> dict[str, Any]:
     financials = yahoo.fetch_financials(symbol)
     code = korean_code(symbol)
     return korean.merge_financials(financials, naver.fetch_financials(code)) if code else financials
+
+
+def _backtest_method() -> str:
+    """백테스트를 하는 코드의 지문."""
+    folder = Path(__file__).parent
+    return sha256(b"".join((folder / name).read_bytes() for name in _METHOD_FILES)).hexdigest()
 
 
 def _history_start() -> date:

@@ -33,7 +33,9 @@ class FakeStore:
 
 
 class FakeService:
-    def __init__(self, broken=(), backtest_error=None, partial=(), is_partial=False):
+    def __init__(self, broken=(), backtest_error=None, partial=(), is_partial=False, is_changed=False):
+        self._is_changed = is_changed
+        self.remembered = False
         self._broken = broken
         self._partial = partial
         self._is_partial = is_partial
@@ -41,6 +43,12 @@ class FakeService:
 
     def market(self):
         return [{"key": "kospi"}, {"key": "kr_cpi", "error": "받지 못했습니다."}]
+
+    def is_backtest_changed(self):
+        return self._is_changed
+
+    def remember_backtest(self):
+        self.remembered = True
 
     def has_partial_opinions(self, name):
         return name in self._partial
@@ -111,6 +119,15 @@ class CollectTest(unittest.TestCase):
             store = FakeStore([], [*saved_at(NOW, "all", ["market"]), *saved_at(NOW, "gold", ["market"]), *rows])
             self.assertEqual(collecting.collect(FakeService(partial=["us"], is_partial=is_partial), store, NOW), [])
             self.assertEqual({key for _, key in store.saved}, expected)
+
+    def test_changed_method_recomputes_every_stock_until_all_succeed(self):
+        for broken in ((), ("MSFT",)):
+            store = FakeStore(["AAPL", "MSFT"], [*saved_at(NOW, "AAPL"), *saved_at(NOW, "MSFT")])
+            service = FakeService(broken=broken, is_changed=True)
+            with self.assertLogs("engine.collect"):
+                collecting.collect(service, store, NOW)
+            self.assertIn(("backtest", "AAPL"), store.saved)
+            self.assertEqual(service.remembered, not broken)
 
     def test_one_failure_does_not_stop_the_rest(self):
         store = FakeStore(["005930.KS", "000660.KS"])

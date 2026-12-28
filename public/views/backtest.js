@@ -3,11 +3,12 @@
 import { loadBacktest } from "../api.js";
 import { isLocal } from "../config.js";
 import { layers, line, timeChart } from "../chart.js";
-import { card, choices, collectedNote, el, messageOf, staleNotice, table, termLabel, tile } from "../dom.js";
-import { axisPrice, change, direction, number, percent } from "../format.js";
+import { card, collectedNote, el, messageOf, staleNotice, table, termLabel, tile } from "../dom.js";
+import { axisPrice, change, dateRange, direction, number, percent } from "../format.js";
 import { savedRules, saveRules } from "../storage.js";
 
-const PERIODS = [["test", "검증 기간"], ["train", "학습 기간"]];
+const FOLLOW = "follow";
+const FOLLOW_DESCRIPTION = "1년마다 그때까지의 성과가 가장 좋았던 전략과 설정을 골라 따라갔을 때의 결과입니다. 지금 가장 좋아 보이는 전략을 골라 쓰는 것과 가장 비슷합니다.";
 const REASONS = {
   signal: "매도 신호",
   stop_loss: "손절",
@@ -65,51 +66,43 @@ function rulesCard(run) {
 
 function resultSections(data, currency) {
   const detail = el("div");
-  const show = (key) => detail.replaceChildren(strategyDetail(data, data.strategies.find((strategy) => strategy.key === key), currency));
-  show(data.best_in_train);
+  const studies = [{ ...data.follow, key: FOLLOW, name: "1위 전략 따라가기", description: FOLLOW_DESCRIPTION }, ...data.strategies];
+  const show = (key) => detail.replaceChildren(strategyDetail(data, studies.find((study) => study.key === key), currency));
+  show(FOLLOW);
   const rules = !isLocal && el("p", { class: "note" }, `최대 ${data.rules.max_days}거래일을 보유하고 손절과 익절 기준은 쓰지 않은 결과입니다. 파는 조건은 PC에서 바꿀 수 있습니다.`);
-  return [collectedNote(data), rules, staleNotice(data.is_stale), comparison(data, show), detail].filter(Boolean);
+  return [collectedNote(data), rules, staleNotice(data.is_stale), comparison(data, studies, show), detail].filter(Boolean);
 }
 
 /* ── 전략 비교 ──────────────────────────────────────────────── */
 
-function comparison(data, onSelect) {
-  const benchmark = data.benchmark.test.metrics;
-  const better = data.strategies.filter(({ test }) => test.metrics.total_return > benchmark.total_return).length;
-  const span = ({ dates }) => `${dates[0]} ~ ${dates.at(-1)}`;
+function comparison(data, studies, onSelect) {
+  const { metrics: benchmark, dates } = data.benchmark;
+  const better = data.strategies.filter(({ metrics }) => metrics.total_return > benchmark.total_return).length;
+  const years = data.follow.folds.length;
 
-  const rows = data.strategies.map((strategy) => {
-    const { metrics } = strategy.test;
-    const radio = el("input", { type: "radio", name: "strategy", checked: strategy.key === data.best_in_train, onchange: () => onSelect(strategy.key) });
+  const rows = studies.map(({ key, name, setting, wins, metrics }) => {
+    const radio = el("input", { type: "radio", name: "strategy", checked: key === FOLLOW, onchange: () => onSelect(key) });
     return [
-      el("label", { class: "pick" }, radio, el("span", {}, strategy.name, el("small", {}, strategy.setting))),
-      signed(strategy.train.metrics.total_return),
+      el("label", { class: "pick" }, radio, el("span", {}, name, el("small", {}, `지금은 ${setting}`))),
       signed(metrics.total_return),
+      `${years}번 중 ${wins}번`,
       percent(metrics.max_drawdown),
       number(metrics.sharpe),
       percent(metrics.win_rate),
       el("span", {}, `${metrics.trades}회`, metrics.trades < data.min_trades_to_trust && el("small", { class: "few" }, "적음")),
     ];
   });
-  rows.push([
-    termLabel("단순 보유"),
-    signed(data.benchmark.train.metrics.total_return),
-    signed(benchmark.total_return),
-    percent(benchmark.max_drawdown),
-    number(benchmark.sharpe),
-    "-",
-    "-",
-  ]);
+  rows.push([termLabel("단순 보유"), signed(benchmark.total_return), "-", percent(benchmark.max_drawdown), number(benchmark.sharpe), "-", "-"]);
 
   return card(
     "전략 비교",
-    el("p", { class: "lead" }, better ? `검증 기간에 단순 보유보다 수익률이 높았던 전략은 ${data.strategies.length}개 중 ${better}개입니다.` : "검증 기간에 단순 보유보다 수익률이 높았던 전략이 없습니다."),
-    el("p", { class: "note" }, termLabel("학습과 검증"), ` 학습 ${span(data.benchmark.train)}, 검증 ${span(data.benchmark.test)}`),
-    table(["전략과 설정", "학습 수익률", "검증 수익률", termLabel("최대 낙폭"), termLabel("샤프 지수"), termLabel("승률"), "거래"], rows),
+    el("p", { class: "lead" }, better ? `단순 보유보다 수익률이 높았던 전략은 ${data.strategies.length}개 중 ${better}개입니다.` : "단순 보유보다 수익률이 높았던 전략이 없습니다."),
+    el("p", { class: "note" }, termLabel("걸어가며 검증"), ` ${dates[0]} ~ ${dates.at(-1)}, 1년마다 설정을 다시 골라 ${years}번 검증했습니다.`),
+    table(["전략과 설정", "검증 수익률", "보유보다 나은 해", termLabel("최대 낙폭"), termLabel("샤프 지수"), termLabel("승률"), "거래"], rows),
     el(
       "p",
       { class: "note" },
-      `최대 낙폭부터 거래까지는 검증 기간의 값입니다. 거래가 ${data.min_trades_to_trust}회보다 적으면 우연일 가능성이 커서 '적음'으로 표시합니다. `,
+      `거래가 ${data.min_trades_to_trust}회보다 적으면 우연일 가능성이 커서 '적음'으로 표시합니다. 이 표에서 가장 좋은 전략을 고르면 결과를 보고 고른 것이라 실제보다 좋아 보입니다. `,
       "한 종목의 과거 결과이므로 앞으로도 같다고 볼 수 없습니다.",
     ),
     el("p", { class: "note" }, termLabel("거래 비용"), ` ${costText(data.costs)}`),
@@ -128,33 +121,37 @@ function signed(ratio) {
 
 /* ── 고른 전략 ──────────────────────────────────────────────── */
 
-function strategyDetail(data, strategy, currency) {
-  const slot = el("div", { class: "stack" });
-  const show = (period) => slot.replaceChildren(...periodDetail(strategy[period], data.benchmark[period], currency));
-  show("test");
+function strategyDetail({ benchmark }, study, currency) {
+  const { metrics } = study;
   return card(
-    strategy.name,
-    el("p", {}, strategy.description),
-    el("p", { class: "note" }, `설정: ${strategy.setting}. 후보 ${strategy.tried}개 중 학습 기간의 샤프 지수가 가장 높은 것을 골랐습니다.`),
-    choices("기간", PERIODS, "test", show),
-    slot,
-  );
-}
-
-function periodDetail(result, benchmark, currency) {
-  const { metrics } = result;
-  return [
+    study.name,
+    el("p", {}, study.description),
+    el("p", { class: "note" }, `지금까지의 과거로 고르면 ${study.setting}입니다. 후보 ${study.tried}개 중 샤프 지수가 가장 높습니다.`),
     el(
       "div",
       { class: "tiles" },
-      tile("수익률", signed(metrics.total_return), `단순 보유 ${change(benchmark.metrics.total_return)}`),
+      tile("검증 수익률", signed(metrics.total_return), `단순 보유 ${change(benchmark.metrics.total_return)}`),
       tile("연평균 수익률", signed(metrics.annual_return), `단순 보유 ${change(benchmark.metrics.annual_return)}`),
       tile(termLabel("최대 낙폭"), percent(metrics.max_drawdown), `단순 보유 ${percent(benchmark.metrics.max_drawdown)}`),
       tile("평균 보유 기간", metrics.average_days === null ? "-" : `${Math.round(metrics.average_days)}거래일`, `전체 기간의 ${percent(metrics.exposure)} 동안 보유`),
     ),
-    equityChart(result, benchmark),
-    tradeTable(result.trades, currency),
-  ];
+    equityChart(study, benchmark),
+    foldTable(study.folds),
+    tradeTable(study.trades, currency),
+  );
+}
+
+/** 해마다 어떤 설정을 골랐고 결과가 어땠는지. 한두 해의 성과에 기댄 전략인지 알 수 있다. */
+function foldTable(folds) {
+  return el(
+    "div",
+    {},
+    el("h3", {}, "해마다의 결과"),
+    el("div", { class: "listing" }, table(
+      ["검증한 기간", "전략", "단순 보유", "산 횟수", "고른 설정"],
+      folds.map(({ start, end, setting, profit, hold, trades }) => [dateRange(start, end), signed(profit), signed(hold), `${trades}회`, setting]),
+    )),
+  );
 }
 
 function equityChart(result, benchmark) {

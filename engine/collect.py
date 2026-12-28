@@ -118,9 +118,13 @@ def collect(service: Service, store: Store, now: datetime) -> list[str]:
     run("시장 지표", [("market", MARKET_KEY), ("market", GOLD_KEY)], (KOSPI, US), lambda: market_rows(service))
     for name, listing in screener.LISTINGS.items():
         run_lists({"stocks": service.stocks}, name, listing.market)
+    # 계산 방법을 고쳤으면 장이 새로 마감하지 않았어도 모두 다시 계산한다.
+    is_changed = service.is_backtest_changed()
     for symbol in state["symbols"]:
         targets = [(kind, symbol) for kind in STOCK_KINDS]
-        run(symbol, targets, (market_of(symbol),), lambda symbol=symbol: stock_rows(service, symbol))
+        run(symbol, targets, (market_of(symbol),), lambda symbol=symbol: stock_rows(service, symbol), has_better=lambda: is_changed)
+    if not set(failed) & set(state["symbols"]):
+        service.remember_backtest()
     # 미국의 목표주가는 요청이 많아 야후가 막을 수 있다. 다른 것을 막지 않도록 마지막에 모은다.
     # 두 목록은 같은 의견을 쓰므로 함께 모은다.
     lists = {"targets": service.outlook, "opinions": service.stock_opinions}
