@@ -1,4 +1,4 @@
-/** 종목 화면: 가격과 지표, 재무제표. 백테스트는 두 번째 탭이다. */
+/** 종목 화면: 가격과 지표, 재무제표. 백테스트와 거래 미리보기는 다른 탭이다. */
 
 import { loadAnalysts, loadChart, loadFinancials, loadNews, loadProfile } from "../api.js";
 import { bars, candles, columns, layers, line, timeChart } from "../chart.js";
@@ -9,6 +9,7 @@ import { DEFAULT_WINDOW, OPINION_WINDOWS } from "../stocks.js";
 import { rememberStock } from "../storage.js";
 import { backtestView } from "./backtest.js";
 import { favoriteButton } from "./favorites.js";
+import { tradeView } from "./portfolio.js";
 
 const RANGES = [[63, "3개월"], [126, "6개월"], [252, "1년"], [756, "3년"], [Infinity, "10년"]];
 const DEFAULT_RANGE = 126;
@@ -19,8 +20,12 @@ export function stockView(symbol, tab) {
   const profile = loadProfile(symbol);
   profile.then(({ name, market }) => rememberStock({ symbol, name, market })).catch(() => undefined);
 
-  const isBacktest = tab === "backtest";
-  const tabLink = (href, text, selected) => el("a", { href, "aria-current": selected ? "page" : null }, text);
+  const tabs = [
+    ["", "종목 정보", () => overview(symbol, chart, profile)],
+    ["backtest", "백테스트", () => backtestView(symbol, chart)],
+    ["trade", "거래 미리보기", () => tradeView(symbol, chart, profile)],
+  ];
+  const [selected, , content] = tabs.find(([key]) => key === tab) ?? tabs[0];
   return el(
     "div",
     { class: "stack" },
@@ -28,10 +33,9 @@ export function stockView(symbol, tab) {
     el(
       "nav",
       { class: "tabs", "aria-label": "종목 메뉴" },
-      tabLink(`#/stock/${symbol}`, "종목 정보", !isBacktest),
-      tabLink(`#/stock/${symbol}/backtest`, "백테스트", isBacktest),
+      tabs.map(([key, name]) => el("a", { href: `#/stock/${symbol}${key && `/${key}`}`, "aria-current": key === selected ? "page" : null }, name)),
     ),
-    isBacktest ? backtestView(symbol, chart) : overview(symbol, chart, profile),
+    content(),
   );
 }
 

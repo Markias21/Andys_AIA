@@ -1,11 +1,12 @@
 /** 백테스트 화면: 여러 전략을 비교하고, 고른 전략의 거래를 자세히 본다. */
 
-import { loadBacktest } from "../api.js";
+import { loadBacktest, loadPortfolio } from "../api.js";
 import { isLocal } from "../config.js";
 import { layers, line, timeChart } from "../chart.js";
 import { card, collectedNote, el, messageOf, staleNotice, table, termLabel, tile } from "../dom.js";
-import { axisPrice, change, dateRange, direction, number, percent, shareOf } from "../format.js";
+import { axisPrice, change, dateRange, direction, number, percent, shareOf, won } from "../format.js";
 import { savedAssets, savedRules, saveAssets, saveRules } from "../storage.js";
+import { isSignedIn } from "../supabase.js";
 
 const FOLLOW = "follow";
 const FOLLOW_DESCRIPTION = "1년마다 그때까지의 성과가 가장 좋았던 전략과 설정을 골라 따라갔을 때의 결과입니다. 지금 가장 좋아 보이는 전략을 골라 쓰는 것과 가장 비슷합니다.";
@@ -84,8 +85,8 @@ function positionCard({ position }) {
   if (!position) return card(termLabel("투자 금액"), el("p", { class: "note" }, "과거 자료가 짧아 계산하지 못했습니다."));
   const { risk_limit: limit, loss, entries, max_days: days, weight_percent: weight } = position;
   const amount = el("strong", {});
-  const show = (won) => {
-    amount.textContent = won.trim() ? (shareOf(won, weight) ?? "숫자만 입력해 주세요.") : "-";
+  const show = (text) => {
+    amount.textContent = text.trim() ? (shareOf(text, weight) ?? "숫자만 입력해 주세요.") : "-";
   };
   const input = el("input", {
     value: savedAssets(),
@@ -98,6 +99,18 @@ function positionCard({ position }) {
     },
   });
   show(input.value);
+  const source = el("span", {}, "액티브 자산 (이 기기에만 저장)");
+  if (isSignedIn()) {
+    // 잔고를 읽지 못하면 직접 적은 금액을 그대로 쓴다.
+    loadPortfolio()
+      .then(({ portfolio }) => {
+        if (!portfolio?.total) return;
+        input.value = won(portfolio.total).replace("원", "");
+        source.textContent = "액티브 자산 (PIA의 잔고)";
+        show(input.value);
+      })
+      .catch(() => undefined);
+  }
   return card(
     termLabel("투자 금액"),
     el("p", { class: "lead" }, `이 종목에는 액티브 자산의 ${weight}%까지 넣을 수 있습니다.`),
@@ -105,7 +118,7 @@ function positionCard({ position }) {
     el(
       "div",
       { class: "rules" },
-      el("label", { class: "field" }, "액티브 자산 (이 기기에만 저장)", el("span", {}, input, "원")),
+      el("label", { class: "field" }, source, el("span", {}, input, "원")),
       el("p", { class: "field", role: "status" }, "최대 투자 금액", amount),
     ),
   );

@@ -14,6 +14,9 @@ export function price(value, currency) {
   return currency === "KRW" ? `${whole.format(value)}원` : `$${two.format(value)}`;
 }
 
+/** 십진수(Dec)로 계산한 원화 금액. 원 단위로 버린다. */
+export const won = (value) => (value === null ? NONE : `${whole.format(value.units / 10n ** BigInt(value.scale))}원`);
+
 /** 자산의 일부를 원 단위 정수로 내림해 계산한다. "10,000,000", 21 → 2,100,000원 */
 export function shareOf(won, weightPercent) {
   const digits = won.replaceAll(",", "").trim();

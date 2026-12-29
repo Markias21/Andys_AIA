@@ -7,6 +7,7 @@ import { homeView } from "./views/home.js";
 import { loginView } from "./views/login.js";
 import { indicatorView } from "./views/market.js";
 import { outlookView } from "./views/outlook.js";
+import { portfolioView } from "./views/portfolio.js";
 import { searchBox } from "./views/search.js";
 import { stockView } from "./views/stock.js";
 import { stocksView } from "./views/stocks.js";
@@ -24,6 +25,7 @@ function show() {
   else if (page === "stock" && key) view.replaceChildren(stockView(key, tab));
   else if (page === "stocks") view.replaceChildren(stocksView(key, tab));
   else if (page === "outlook") view.replaceChildren(outlookView(key, tab));
+  else if (page === "portfolio") view.replaceChildren(portfolioView());
   else if (page === "market" && key === "gold_premium") view.replaceChildren(goldView());
   else if (page === "market" && key) view.replaceChildren(indicatorView(key));
   else view.replaceChildren(homeView());
