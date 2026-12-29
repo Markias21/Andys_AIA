@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 
-from engine import gold, indicators, korean, macro, opinions, research, screener, us_opinions
+from engine import gold, indicators, korean, macro, opinions, research, screener, sizing, us_opinions
 from engine.backtest import ExitRules
 from engine.cache import Cache, Cached
 from engine.costs import costs_for
@@ -36,7 +36,7 @@ MACRO_WORKERS = 12
 REPORT_WORKERS = 6
 
 _METHOD_KEY = "backtest-method"
-_METHOD_FILES = ("strategies.py", "indicators.py", "backtest.py", "research.py", "costs.py")
+_METHOD_FILES = ("strategies.py", "indicators.py", "backtest.py", "research.py", "sizing.py", "costs.py")
 _BAR_COLUMNS = ["date", "open", "high", "low", "close", "adjusted", "volume"]
 
 
@@ -95,7 +95,12 @@ class Service:
         market = market_of(symbol)
         bars, source = self._bars(symbol, market)
         costs = costs_for(market, self._info(symbol).value["is_etf"])
-        return {**research.compare(adjust_for_dividends(bars), costs, rules), "is_stale": source.is_stale}
+        adjusted = adjust_for_dividends(bars)
+        return {
+            **research.compare(adjusted, costs, rules),
+            "position": sizing.position(adjusted, costs, rules),
+            "is_stale": source.is_stale,
+        }
 
     def stocks(self, name: str) -> dict[str, Any]:
         """한 시장의 종목 목록. 거르고 정렬하는 것은 화면이 한다."""

@@ -83,7 +83,10 @@ def fetch_closes(symbol: str, start: date) -> list[list[Any]]:
 def fetch_info(symbol: str) -> dict[str, Any]:
     info = _request(lambda: yf.Ticker(symbol).info)
     if not info.get("quoteType"):
-        raise UserError(_NOT_FOUND, 404)
+        # 요청이 제한되어도 빈 값이 온다. 시세가 있으면 있는 종목이므로 나중에 다시 받는다.
+        if _request(lambda: yf.Ticker(symbol).history(period="5d")).empty:
+            raise UserError(_NOT_FOUND, 404)
+        raise ValueError(f"{symbol} 의 정보가 비어 있다")
     return {
         "name": info.get("longName") or info.get("shortName") or symbol,
         "is_etf": info["quoteType"] == "ETF",

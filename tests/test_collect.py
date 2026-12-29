@@ -8,9 +8,11 @@ from unittest import mock
 import requests
 
 from engine import collect as collecting
+from engine.backtest import DEFAULT_RULES
 from engine.errors import UserError
 from engine.markets import KOSPI, US, last_settlement
-from engine.settings import DEFAULT_MAX_HOLDING_DAYS, ROOT
+from engine.server import parse_rules
+from engine.settings import ROOT
 
 NOW = datetime(2026, 12, 24, 8, 17, tzinfo=timezone.utc)  # 목요일. 한국은 마감 뒤, 미국은 개장 전
 
@@ -206,7 +208,8 @@ class SharedValuesTest(unittest.TestCase):
 
     def test_same_values(self):
         self.assertIn(f'AUDIENCE = "{collecting._AUDIENCE}"', self.read("supabase/functions/aia-collect/github.js"))
-        self.assertIn(f'max_days: "{DEFAULT_MAX_HOLDING_DAYS}"', self.read("public/storage.js"))
+        screen = re.search(r"DEFAULT_RULES = \{(.+?)\}", self.read("public/storage.js")).group(1)
+        self.assertEqual(parse_rules(dict(re.findall(r'(\w+): "(.*?)"', screen))), DEFAULT_RULES)
         address = re.search(r'SUPABASE_URL = "(.+?)"', self.read("public/config.js")).group(1)
         self.assertIn(f"connect-src 'self' {address};", self.read("public/index.html"))
         self.assertIn(f"{address}/functions/v1/aia-collect", self.read(".github/workflows/collect.yml"))

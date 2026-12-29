@@ -4,8 +4,8 @@ import { loadBacktest } from "../api.js";
 import { isLocal } from "../config.js";
 import { layers, line, timeChart } from "../chart.js";
 import { card, collectedNote, el, messageOf, staleNotice, table, termLabel, tile } from "../dom.js";
-import { axisPrice, change, dateRange, direction, number, percent } from "../format.js";
-import { savedRules, saveRules } from "../storage.js";
+import { axisPrice, change, dateRange, direction, number, percent, shareOf } from "../format.js";
+import { savedAssets, savedRules, saveAssets, saveRules } from "../storage.js";
 
 const FOLLOW = "follow";
 const FOLLOW_DESCRIPTION = "1년마다 그때까지의 성과가 가장 좋았던 전략과 설정을 골라 따라갔을 때의 결과입니다. 지금 가장 좋아 보이는 전략을 골라 쓰는 것과 가장 비슷합니다.";
@@ -22,13 +22,14 @@ export function backtestView(symbol, chart) {
   const error = el("p", { class: "error", role: "alert" });
   const currency = chart.then((data) => data.currency);
 
-  async function run(rules) {
+  async function run(rules, isChanged = false) {
     results.classList.add("is-loading");
     error.textContent = "";
     try {
       const [data, unit] = await Promise.all([loadBacktest(symbol, rules), currency]);
       results.replaceChildren(...resultSections(data, unit));
-      saveRules(rules);
+      // 고른 적이 없으면 저장하지 않아야 기본값을 바꿨을 때 따라간다.
+      if (isChanged) saveRules(rules);
     } catch (failure) {
       error.textContent = messageOf(failure);
       results.replaceChildren();
@@ -53,7 +54,7 @@ function rulesCard(run) {
         class: "rules",
         onsubmit: (event) => {
           event.preventDefault();
-          run(Object.fromEntries(new FormData(event.currentTarget)));
+          run(Object.fromEntries(new FormData(event.currentTarget)), true);
         },
       },
       field("stop_loss", "손절 기준", "% 하락"),
@@ -69,8 +70,45 @@ function resultSections(data, currency) {
   const studies = [{ ...data.follow, key: FOLLOW, name: "1위 전략 따라가기", description: FOLLOW_DESCRIPTION }, ...data.strategies];
   const show = (key) => detail.replaceChildren(strategyDetail(data, studies.find((study) => study.key === key), currency));
   show(FOLLOW);
-  const rules = !isLocal && el("p", { class: "note" }, `최대 ${data.rules.max_days}거래일을 보유하고 손절과 익절 기준은 쓰지 않은 결과입니다. 파는 조건은 PC에서 바꿀 수 있습니다.`);
-  return [collectedNote(data), rules, staleNotice(data.is_stale), comparison(data, studies, show), detail].filter(Boolean);
+  const rules = !isLocal && el("p", { class: "note" }, `파는 조건: ${rulesText(data.rules)}. PC에서 바꿀 수 있습니다.`);
+  return [collectedNote(data), rules, staleNotice(data.is_stale), positionCard(data), comparison(data, studies, show), detail].filter(Boolean);
+}
+
+function rulesText({ stop_loss: stopLoss, take_profit: takeProfit, max_days: maxDays }) {
+  return [stopLoss && `손절 -${percent(stopLoss)}`, takeProfit && `익절 +${percent(takeProfit)}`, maxDays && `최대 ${maxDays}거래일 보유`].filter(Boolean).join(", ") || "없음";
+}
+
+/* ── 투자 금액 ──────────────────────────────────────────────── */
+
+function positionCard({ position }) {
+  if (!position) return card(termLabel("투자 금액"), el("p", { class: "note" }, "과거 자료가 짧아 계산하지 못했습니다."));
+  const { risk_limit: limit, loss, entries, max_days: days, weight_percent: weight } = position;
+  const amount = el("strong", {});
+  const show = (won) => {
+    amount.textContent = won.trim() ? (shareOf(won, weight) ?? "숫자만 입력해 주세요.") : "-";
+  };
+  const input = el("input", {
+    value: savedAssets(),
+    inputmode: "numeric",
+    placeholder: "예: 10,000,000",
+    autocomplete: "off",
+    oninput: () => {
+      show(input.value);
+      saveAssets(input.value);
+    },
+  });
+  show(input.value);
+  return card(
+    termLabel("투자 금액"),
+    el("p", { class: "lead" }, `이 종목에는 액티브 자산의 ${weight}%까지 넣을 수 있습니다.`),
+    el("p", { class: "note" }, `과거 ${entries}번의 시점에 사서 최대 ${days}거래일 보유했다면, 나빴던 5%에서는 평균 ${percent(loss)}를 잃었다고 봅니다. 그때도 손실이 액티브 자산의 ${percent(limit)}를 넘지 않는 비중입니다.`),
+    el(
+      "div",
+      { class: "rules" },
+      el("label", { class: "field" }, "액티브 자산 (이 기기에만 저장)", el("span", {}, input, "원")),
+      el("p", { class: "field", role: "status" }, "최대 투자 금액", amount),
+    ),
+  );
 }
 
 /* ── 전략 비교 ──────────────────────────────────────────────── */

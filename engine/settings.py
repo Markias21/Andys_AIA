@@ -12,8 +12,6 @@ PORT = 3200
 
 HISTORY_YEARS = 10
 TRADING_DAYS_PER_YEAR = 252
-# 스윙 매매의 최대 보유 기간인 6개월. 화면의 기본값(public/storage.js)과 같다.
-DEFAULT_MAX_HOLDING_DAYS = 126
 
 MINUTE = 60
 HOUR = 60 * MINUTE

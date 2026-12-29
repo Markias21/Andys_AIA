@@ -25,6 +25,10 @@ class ExitRules:
     max_days: int | None = None
 
 
+# 화면의 기본값(public/storage.js)과 같다. 정한 이유는 Decisions.md 에 있다.
+DEFAULT_RULES = ExitRules(stop_loss=0.15, max_days=63)
+
+
 @dataclass
 class Trade:
     entry_date: str

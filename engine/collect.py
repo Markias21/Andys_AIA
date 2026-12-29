@@ -15,12 +15,12 @@ from typing import Any
 import requests
 
 from engine import macro, screener
-from engine.backtest import ExitRules
+from engine.backtest import DEFAULT_RULES
 from engine.cache import Cache
 from engine.errors import UserError
 from engine.markets import KOSPI, US, Market, last_settlement, market_of
 from engine.service import Service
-from engine.settings import CACHE_PATH, DEFAULT_MAX_HOLDING_DAYS
+from engine.settings import CACHE_PATH
 
 log = logging.getLogger(__name__)
 
@@ -162,7 +162,7 @@ def stock_rows(service: Service, symbol: str) -> list[Row]:
 
 def _backtest(service: Service, symbol: str) -> dict[str, Any]:
     try:
-        return service.backtest(symbol, ExitRules(max_days=DEFAULT_MAX_HOLDING_DAYS))
+        return service.backtest(symbol, DEFAULT_RULES)
     except UserError as failure:
         # 상장한 지 얼마 되지 않은 종목처럼 다시 해도 같은 결과면 그 이유를 저장한다.
         if failure.status >= 500:

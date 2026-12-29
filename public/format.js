@@ -14,6 +14,13 @@ export function price(value, currency) {
   return currency === "KRW" ? `${whole.format(value)}원` : `$${two.format(value)}`;
 }
 
+/** 자산의 일부를 원 단위 정수로 내림해 계산한다. "10,000,000", 21 → 2,100,000원 */
+export function shareOf(won, weightPercent) {
+  const digits = won.replaceAll(",", "").trim();
+  if (!/^\d+$/.test(digits)) return null;
+  return `${whole.format((BigInt(digits) * BigInt(weightPercent)) / 100n)}원`;
+}
+
 /** 축처럼 좁은 곳에 쓰는 가격. 통화 표시를 뺀다. */
 export function axisPrice(value, currency) {
   return currency === "KRW" || value >= 1000 ? whole.format(value) : two.format(value);

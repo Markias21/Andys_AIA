@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -82,6 +83,22 @@ class SourceTest(unittest.TestCase):
             [{"period": "2025-12", "revenue": 123_400_000_000, "operating_income": None, "net_income": None}],
         )
         self.assertEqual(naver.parse_financials({"financeInfo": None}), [])
+
+
+class EmptyInfoTest(unittest.TestCase):
+    def fetch(self, bars):
+        with patch.object(yahoo.yf, "Ticker") as ticker:
+            ticker.return_value.info = {"trailingPegRatio": None}
+            ticker.return_value.history.return_value = pd.DataFrame({"Close": bars})
+            yahoo.fetch_info("AAPL")
+
+    def test_limited_request_is_not_an_unknown_stock(self):
+        with self.assertRaises(ValueError):
+            self.fetch([1.0])
+
+    def test_unknown_stock(self):
+        with self.assertRaises(UserError):
+            self.fetch([])
 
 
 class KoreanTest(unittest.TestCase):
