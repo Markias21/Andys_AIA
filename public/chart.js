@@ -140,6 +140,11 @@ export function namedGuides(lines, length) {
     ]);
 }
 
+/** 값이 있는 날에 찍는 점. */
+export function dots(values, className) {
+  return ({ x, y }) => values.map((value, index) => value !== null && svg("circle", { class: `dot ${className}`, cx: x(index), cy: y(value), r: 3.5 }));
+}
+
 export function candles({ open, high, low, close }) {
   if (close.length > MAX_CANDLES) return line(close, "line--price");
   return ({ x, y, step }) => {

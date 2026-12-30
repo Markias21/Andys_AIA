@@ -1,13 +1,13 @@
 /** 종목 화면: 가격과 지표, 재무제표. 백테스트와 거래 미리보기는 다른 탭이다. */
 
 import { loadAnalysts, loadChart, loadFinancials, loadNews, loadProfile } from "../api.js";
-import { bars, candles, columns, layers, line, namedGuides, timeChart } from "../chart.js";
+import { bars, candles, columns, dots, layers, line, namedGuides, timeChart } from "../chart.js";
 import { articleList, card, choices, el, help, partialNotice, pending, staleNotice, table, termLabel, tile } from "../dom.js";
 import { amount, axisPrice, change, count, dateRange, direction, number, percent, price, shortAmount, times } from "../format.js";
 import { industryName } from "../industries.js";
 import { DEFAULT_WINDOW, OPINION_WINDOWS } from "../stocks.js";
 import { rememberStock } from "../storage.js";
-import { supportLines } from "../supports.js";
+import { supportLines, trendLines } from "../supports.js";
 import { backtestView } from "./backtest.js";
 import { favoriteButton } from "./favorites.js";
 import { tradeView } from "./portfolio.js";
@@ -80,12 +80,17 @@ function overview(symbol, chart, profile) {
 function priceSection(data) {
   const slot = el("div");
   const lines = supportLines(data);
+  const trends = trendLines(data);
+  const shown = { lines: true, trends: true };
   let days = DEFAULT_RANGE;
-  let isShown = true;
-  const draw = () => slot.replaceChildren(...priceChart(slice(data, days), isShown ? lines : []));
-  const toggle = (event) => {
-    isShown = event.currentTarget.checked;
-    draw();
+  const draw = () =>
+    slot.replaceChildren(...priceChart(slice(data, days), shown.lines ? lines : [], shown.trends ? trends.map((trend) => slice(trend, days, data.dates.length)) : []));
+  const toggle = (name, term) => {
+    const onchange = (event) => {
+      shown[name] = event.currentTarget.checked;
+      draw();
+    };
+    return el("span", { class: "term" }, el("label", { class: "check" }, el("input", { type: "checkbox", checked: true, onchange }), term), help(term));
   };
   draw();
   return [
@@ -96,15 +101,12 @@ function priceSection(data) {
         days = value;
         draw();
       }),
-      el(
-        "span",
-        { class: "term" },
-        el("label", { class: "check" }, el("input", { type: "checkbox", checked: true, onchange: toggle }), "지지선과 저항선"),
-        help("지지선과 저항선"),
-      ),
+      toggle("lines", "지지선과 저항선"),
+      toggle("trends", "추세선"),
     ),
     slot,
     supportNote(lines, data),
+    trendNote(trends, data),
     recentTable(slice(data, RECENT_DAYS)),
   ];
 }
@@ -118,12 +120,22 @@ function supportNote(lines, { close, currency }) {
   return el("p", { class: "note" }, `${lines.map(describe).join(" · ")}. 괄호는 지금 가격과의 차이와 최근 1년에 방향을 바꾼 횟수입니다.`);
 }
 
-function slice(data, days) {
-  const from = Math.max(0, data.dates.length - days);
+function trendNote(trends, { close, currency }) {
+  if (!trends.length) return el("p", { class: "note" }, "지금 가격 가까이에 추세선을 그을 만한 고점이나 저점이 없습니다.");
+  const describe = ({ isLow, isConfirmed, touches, values, slope }) => {
+    const now = values.at(-1);
+    const count = touches.filter((price) => price !== null).length;
+    return `${isLow ? "저점" : "고점"}을 이은 ${slope < 0 ? "내려가는" : "올라가는"} 선 ${price(now, currency)} (${change(now / close.at(-1) - 1)}, ${count}번${isConfirmed ? "" : ", 확인 전"})`;
+  };
+  return el("p", { class: "note" }, `${trends.map(describe).join(" · ")}. 가격은 선의 오늘 위치이고, 괄호는 지금 가격과의 차이와 닿은 횟수입니다.`);
+}
+
+function slice(data, days, length = data.dates.length) {
+  const from = Math.max(0, length - days);
   return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, Array.isArray(value) ? value.slice(from) : value]));
 }
 
-function priceChart(data, lines) {
+function priceChart(data, lines, trends) {
   const { currency } = data;
   const readout = el("dl", { class: "readout" });
   const averages = [["ma20", "20일선"], ["ma60", "60일선"], ["ma120", "120일선"]];
@@ -134,15 +146,23 @@ function priceChart(data, lines) {
   const drawn = lines
     .filter((line) => line.price >= lowest && line.price <= highest)
     .map((line) => ({ value: line.price, text: `${lineName(line)} ${axisPrice(line.price, currency)}`, className: line.isSupport ? "guide--support" : "guide--resistance" }));
+  // 추세선은 오늘까지 이어져 보이도록 오늘의 위치를 가격 축에 넣는다.
+  const ends = trends.map(({ values }) => values.at(-1));
+  const [bottom, top] = [Math.min(lowest, ...ends), Math.max(highest, ...ends)];
+  const inRange = (values) => values.map((value) => (value !== null && value >= bottom && value <= top ? value : null));
+  const trendDraws = trends.flatMap(({ isLow, isConfirmed, touches, values }) => {
+    const side = isLow ? "trend--low" : "trend--high";
+    return [line(inRange(values), `trend ${side}${isConfirmed ? "" : " trend--unconfirmed"}`), dots(touches, side)];
+  });
   const chart = timeChart({
     dates: data.dates,
     label: `${data.dates[0]}부터 ${data.dates.at(-1)}까지의 가격과 거래량, RSI, MACD. 방향키로 날짜를 옮길 수 있습니다.`,
     panels: [
       {
         height: 260,
-        values: [data.high, data.low, ...averages.map(([key]) => data[key])],
+        values: [data.high, data.low, ...averages.map(([key]) => data[key]), ends],
         format: (value) => axisPrice(value, currency),
-        draw: layers(namedGuides(drawn, data.dates.length), candles(data), ...averages.map(([key]) => line(data[key], `line--${key}`))),
+        draw: layers(namedGuides(drawn, data.dates.length), candles(data), ...averages.map(([key]) => line(data[key], `line--${key}`)), ...trendDraws),
       },
       { title: "거래량", height: 56, values: [data.volume], includeZero: true, format: shortCount, draw: bars(data.volume, "volume") },
       { title: "RSI", height: 80, range: [0, 100], ticks: [30, 70], format: count, draw: line(data.rsi, "line--main") },
