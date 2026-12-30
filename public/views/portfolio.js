@@ -6,8 +6,10 @@ import { card, choices, el, messageOf, pending, table, termLabel, tile } from ".
 import { change, count, direction, number, percent, won } from "../format.js";
 import { industryName } from "../industries.js";
 import { isSameStock, profitOf, riskOf, roomFor, shareOfTotal, trade, weightsBy } from "../portfolio.js";
+import { REASONS, signalOf } from "../signals.js";
 import { savedRules } from "../storage.js";
 import { isSignedIn } from "../supabase.js";
+import { alertCard } from "./alerts.js";
 
 const PIA_URL = "https://markias21.github.io/Andys_PIA/";
 const UNKNOWN = "분류 모름";
@@ -17,16 +19,17 @@ const piaLink = (text) => el("a", { class: "link", href: PIA_URL, target: "_blan
 
 export function portfolioView() {
   if (!isSignedIn()) return card("포트폴리오", signInNote());
-  return el("div", { class: "stack" }, pending(loadPortfolio(), ({ portfolio }) => sections(portfolio), "잔고를 불러오는 중입니다."));
+  return el("div", { class: "stack" }, pending(loadPortfolio(), ({ portfolio, rates }) => sections(portfolio, rates), "잔고를 불러오는 중입니다."));
 }
 
 const signInNote = () => el("p", { class: "note" }, el("a", { class: "link", href: "#/login" }, "로그인"), "하면 PIA가 동기화한 잔고를 볼 수 있습니다.");
 const emptyNote = () => el("p", { class: "note" }, "등록한 계좌가 없습니다. ", piaLink("PIA"), "에서 액티브 투자를 만들고 계좌를 등록하면 여기에 나옵니다.");
 
-function sections(portfolio) {
+function sections(portfolio, rates) {
   if (!portfolio) return card("포트폴리오", emptyNote());
   const details = loadDetails(portfolio);
   const waiting = "종목별 자료를 모으는 중입니다.";
+  const signals = details.then((detailOf) => new Map(portfolio.stocks.map((stock) => [stock, signalOf(stock, detailOf(stock), rates.get(stock.currency))])));
   return el(
     "div",
     { class: "stack" },
@@ -42,8 +45,10 @@ function sections(portfolio) {
       pending(details, (detailOf) => riskTiles(riskOf(portfolio, detailOf)), waiting),
       el("p", { class: "note" }, piaLink("PIA"), `가 동기화한 잔고입니다. ${timesOf(portfolio)}`),
     ),
-    card("보유 종목", pending(details, (detailOf) => holdingTable(portfolio, detailOf), waiting)),
+    portfolio.stocks.length > 0 && card(termLabel("팔 때 확인"), pending(Promise.all([details, signals]), ([detailOf, found]) => signalList(portfolio, detailOf, found), waiting)),
+    card("보유 종목", pending(Promise.all([details, signals]), ([detailOf, found]) => holdingTable(portfolio, detailOf, found), waiting)),
     portfolio.total && portfolio.stocks.length > 0 && card("산업 비중", pending(details, (detailOf) => industryWeights(portfolio, detailOf), waiting)),
+    alertCard(),
   );
 }
 
@@ -82,13 +87,32 @@ function riskTiles({ beta, volatility, unknown }) {
 const unknownNote = (names) =>
   names.length > 0 && el("p", { class: "note" }, `자료가 없거나 상장한 지 1년이 안 된 종목이 있어 계산하지 못한 값이 있습니다: ${names.join(", ")}`);
 
-function holdingTable(portfolio, detailOf) {
+/** 손절 기준이나 최대 보유 기간에 닿은 종목. 알림과 같은 기준으로 판단한다. */
+function signalList({ stocks }, detailOf, signals) {
+  const reached = stocks.filter((stock) => signals.get(stock).reasons.length);
+  const names = (isUnknown) => stocks.filter((stock) => isUnknown(signals.get(stock))).map(({ name }) => name).join(", ");
+  const [unpriced, undated] = [names(({ profit }) => profit === null), names(({ heldDays }) => heldDays === null)];
+  return [
+    ...reached.map((stock) => {
+      const { reasons, profit, heldDays } = signals.get(stock);
+      const facts = [profit !== null && change(profit), heldDays !== null && `${heldDays}거래일째`].filter(Boolean).join(", ");
+      return el("a", { class: "warning", href: `#/stock/${detailOf(stock).symbol}/trade` }, `${stock.name}: ${reasons.map((reason) => REASONS[reason]).join(". ")} (${facts})`);
+    }),
+    !reached.length && el("p", { class: "note" }, "손절 기준이나 최대 보유 기간에 닿은 종목이 없습니다."),
+    unpriced && el("p", { class: "note" }, `종가나 매입 금액을 몰라 손절 기준을 확인하지 못한 종목: ${unpriced}`),
+    undated && el("p", { class: "note" }, `매매 내역으로 산 날을 알 수 없어 보유 기간을 확인하지 못한 종목: ${undated}`),
+  ].filter(Boolean);
+}
+
+function holdingTable(portfolio, detailOf, signals) {
   const { stocks, cash, total } = portfolio;
   const rows = stocks.map((stock) => {
     const detail = detailOf(stock);
     const profit = change(profitOf(stock));
+    const { heldDays } = signals.get(stock);
+    const about = [detail && groupOf(detail, "industry"), heldDays && `${heldDays}거래일째`].filter(Boolean).join(" · ");
     return [
-      detail ? el("a", { class: "stock-link", href: `#/stock/${detail.symbol}` }, stock.name, el("small", {}, groupOf(detail, "industry"))) : stock.name,
+      detail ? el("a", { class: "stock-link", href: `#/stock/${detail.symbol}` }, stock.name, el("small", {}, about)) : stock.name,
       percent(shareOfTotal(stock.value, total)),
       el("span", { class: direction(profit) }, profit),
       won(stock.value),

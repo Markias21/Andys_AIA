@@ -29,6 +29,7 @@ https://markias21.github.io/Andys_AIA/ 에 PFmanager, PIA와 같은 계정으로
 supabase db query --remote=<프로젝트 ref> -f supabase/schema.sql
 supabase functions deploy aia-stock --remote=<프로젝트 ref> --use-api
 supabase functions deploy aia-collect --remote=<프로젝트 ref> --use-api --no-verify-jwt
+supabase functions deploy aia-notify --remote=<프로젝트 ref> --use-api --no-verify-jwt
 ```
 
 공개 저장소의 예약 작업은 60일 동안 커밋이 없으면 GitHub가 멈춘다. 저장소의 Actions 탭에서 다시 켤 수 있다.

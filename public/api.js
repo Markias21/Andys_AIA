@@ -7,7 +7,8 @@
 
 import { isLocal } from "./config.js";
 import { ApiError } from "./errors.js";
-import { buildPortfolio, ratesOf, usSymbol, WON } from "./portfolio.js";
+import { anyOf, findSymbol, loadActiveRows, TRADES_QUERY } from "./pia.js";
+import { buildPortfolio, ratesOf, WON } from "./portfolio.js";
 import { callFunction, insert, remove, select } from "./supabase.js";
 
 // 금요일 마감 뒤에 모은 결과는 월요일 마감까지 새 값이 없다. 이보다 오래되면 수집이 멈춘 것이다.
@@ -111,43 +112,25 @@ export async function loadFavorites() {
  * 잔고는 이 브라우저에서만 쓰고, PC 의 프로그램이나 수집 작업에는 보내지 않는다.
  */
 export async function loadPortfolio() {
-  const investments = await select("pia_investments", { select: "id", kind: "eq.active" });
-  const accounts = investments.length
-    ? await select("pia_accounts", { select: "id,name,account_tail,synced_at,sync_error", investment_id: anyOf(investments) })
-    : [];
-  // NUMERIC 을 JSON 숫자로 받으면 부동소수점을 거치므로 문자열로 바꿔 받는다.
-  const holdings = accounts.length
-    ? await select("pia_holdings", {
-        select: "account_id,kind,name,symbol,currency,quantity::text,price::text,price_updated_at,average_cost::text",
-        account_id: anyOf(accounts),
-      })
-    : [];
-  const currencies = [...new Set([...holdings.map(({ currency }) => currency), "USD"])].filter((currency) => currency !== WON);
+  const rows = await loadActiveRows(select, (accounts) => select("pia_transactions", { ...TRADES_QUERY, account_id: anyOf(accounts) }));
+  const currencies = [...new Set([...rows.holdings.map(({ currency }) => currency), "USD"])].filter((currency) => currency !== WON);
   // 환율을 받지 못하면 그 통화의 평가액만 모르는 것으로 둔다.
   const found = await callFunction("pia-quotes", { rates: currencies.join(",") }).catch(() => ({ rates: [] }));
   const rates = ratesOf(found.rates);
-  return { portfolio: buildPortfolio({ accounts, holdings }, rates), rates };
+  return { portfolio: buildPortfolio(rows, rates), rates };
 }
-
-const anyOf = (rows) => `in.(${rows.map(({ id }) => id).join(",")})`;
-
-const KOREAN_CODE = /^[0-9][0-9A-Z]{5}$/;
 
 /** 보유 종목의 산업, 베타, 종가. 금현물처럼 이 앱이 다루지 않거나 받지 못한 종목은 null 이다. */
 export const loadDetail = (stock) =>
   keep(`detail-${stock.currency}-${stock.code || stock.name}`, async () => {
-    const symbol = await symbolOf(stock);
+    const symbol = await findSymbol(stock, search);
     if (!symbol) return null;
     const [profile, { dates, close }] = await Promise.all([loadProfile(symbol), loadChart(symbol)]);
     return { symbol, ...profile, dates, close };
   }).catch(() => null);
 
-async function symbolOf({ code, currency }) {
-  if (currency === "USD") return code ? usSymbol(code) : null;
-  if (currency !== WON || !KOREAN_CODE.test(code)) return null;
-  // PIA 의 코드에는 코스피와 코스닥의 구분이 없다.
-  return (await search(code)).find(({ symbol }) => symbol.startsWith(`${code}.`))?.symbol ?? null;
-}
+/** 알림 함수(aia-notify)가 마지막으로 확인한 때와 확인하지 못한 종목. 확인한 적이 없으면 undefined. */
+export const loadAlertStatus = async () => (await select("aia_alerts", { select: "checked_at,unchecked" }))[0];
 
 /* ── 받는 곳 ────────────────────────────────────────────────── */
 

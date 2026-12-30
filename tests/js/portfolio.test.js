@@ -19,7 +19,7 @@ test("십진수는 부동소수점의 오차가 없다", () => {
 
 test("여러 계좌의 같은 종목을 합치고 외화는 원화로 바꾼다", () => {
   const { stocks, cash: money, total } = buildPortfolio(
-    { accounts: [account(1), account(2)], holdings: [row(), row({ account_id: 2, quantity: "30", average_cost: "120" }), row({ name: "A", symbol: "AAPL.O", currency: "USD", quantity: "0.5", price: "200" }), row({ name: "다 판 종목", symbol: "000660", quantity: "0" }), cash("1000"), cash("100", "JPY")] },
+    { accounts: [account(1), account(2)], holdings: [row(), row({ account_id: 2, quantity: "30", average_cost: "120" }), row({ name: "A", symbol: "AAPL.O", currency: "USD", quantity: "0.5", price: "200" }), row({ name: "다 판 종목", symbol: "000660", quantity: "0" }), cash("1000"), cash("100", "JPY")], trades: [] },
     rates,
   );
   assert.deepEqual(stocks.map(({ name }) => name), ["A", "가"]);
@@ -31,15 +31,15 @@ test("여러 계좌의 같은 종목을 합치고 외화는 원화로 바꾼다"
 });
 
 test("모르는 값이 있으면 합계를 만들지 않는다", () => {
-  const noRate = buildPortfolio({ accounts: [account(1)], holdings: [row({ currency: "EUR" }), cash("10")] }, rates);
+  const noRate = buildPortfolio({ accounts: [account(1)], holdings: [row({ currency: "EUR" }), cash("10")], trades: [] }, rates);
   assert.equal(noRate.total, null);
   assert.deepEqual(noRate.missingCurrencies, ["EUR"]);
   assert.equal(shareOfTotal(noRate.cash, noRate.total), null);
-  const unread = buildPortfolio({ accounts: [account(1), account(2, { account_tail: "0000" })], holdings: [cash("10")] }, rates);
+  const unread = buildPortfolio({ accounts: [account(1), account(2, { account_tail: "0000" })], holdings: [cash("10")], trades: [] }, rates);
   assert.equal(unread.total, null);
   assert.deepEqual(unread.unread, ["계좌2"]);
-  assert.equal(profitOf(buildPortfolio({ accounts: [account(1)], holdings: [row(), row({ account_id: 2, average_cost: null })] }, rates).stocks[0]), null);
-  assert.equal(buildPortfolio({ accounts: [], holdings: [] }, rates), null);
+  assert.equal(profitOf(buildPortfolio({ accounts: [account(1)], holdings: [row(), row({ account_id: 2, average_cost: null })], trades: [] }, rates).stocks[0]), null);
+  assert.equal(buildPortfolio({ accounts: [], holdings: [], trades: [] }, rates), null);
 });
 
 test("PIA 의 종목 코드를 이 앱의 코드와 맞춘다", () => {
@@ -58,7 +58,7 @@ const weekly = (weeks, closeOf, beta = 1) => ({
   dates: Array.from({ length: weeks }, (_, index) => new Date(Date.UTC(2026, 11, 25) - (weeks - 1 - index) * 7 * DAY).toISOString().slice(0, 10)),
   close: Array.from({ length: weeks }, (_, index) => closeOf(index)),
 });
-const half = () => buildPortfolio({ accounts: [account(1)], holdings: [row(), row({ name: "나", symbol: "000660" }), cash("2000")] }, rates);
+const half = () => buildPortfolio({ accounts: [account(1)], holdings: [row(), row({ name: "나", symbol: "000660" }), cash("2000")], trades: [] }, rates);
 const zigzag = (index) => (index % 2 ? 110 : 100);
 const opposite = (index) => (index % 2 ? 100 : 110);
 
@@ -111,4 +111,22 @@ test("최대 비중과 현금 중 작은 쪽까지만 산다", () => {
   equal(roomFor(portfolio, target, 33, rates.get("KRW")), "3");
   equal(roomFor(portfolio, target, 100, rates.get("KRW")), "20");
   equal(roomFor(portfolio, target, 20, rates.get("KRW")), "0");
+});
+
+/* ── 산 날 ──────────────────────────────────────────────────── */
+
+const bought = (trades, more) => buildPortfolio({ accounts: [account(1)], holdings: [row(more)], trades }, rates).stocks[0].startedOn;
+const deal = (flow, quantity, date, more = {}) => ({ currency: "KRW", symbol: "005930", flow, quantity, date, traded_on: null, ...more });
+
+test("매매를 거꾸로 되돌려 지금 가진 주식을 처음 산 날을 찾는다", () => {
+  const trades = [deal("buy", "4", "2026-12-10"), deal("sell", "2", "2026-12-05"), deal("buy", "8", "2026-12-03", { traded_on: "2026-12-01" }), deal("sell", "9", "2026-06-02"), deal("buy", "9", "2026-01-02")];
+  assert.equal(bought(trades), "2026-12-01");
+  assert.equal(bought([deal("buy", "10", "2026-12-10", { currency: "USD", symbol: "AAPL" })], { currency: "USD", symbol: "AAPL.O" }), "2026-12-10");
+});
+
+test("매매 내역이 모자라거나 맞지 않으면 산 날을 짐작하지 않는다", () => {
+  assert.equal(bought([]), null);
+  assert.equal(bought([deal("buy", "4", "2026-12-10")]), null);
+  assert.equal(bought([deal("buy", "11", "2026-12-10")]), null);
+  assert.equal(bought([deal("buy", "10", "2026-12-10", { symbol: "000660" })]), null);
 });

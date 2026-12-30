@@ -36,6 +36,14 @@ export async function chart(symbol) {
   return stock.chartView(symbol, await bars(symbol, stock.marketOf(symbol)));
 }
 
+/** 1달러의 원화 가격. */
+export async function usdRate() {
+  const { chart: found } = await json(`${YAHOO}/v8/finance/chart/KRW=X?range=1d&interval=1d`);
+  const price = found.result[0].meta.regularMarketPrice;
+  if (!(price > 0)) throw new Error("환율을 받지 못했습니다.");
+  return price;
+}
+
 export const financials = (symbol) =>
   keep(`financials ${symbol}`, async () => {
     const query = new URLSearchParams({

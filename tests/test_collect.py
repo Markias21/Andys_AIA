@@ -208,7 +208,7 @@ class SharedValuesTest(unittest.TestCase):
 
     def test_same_values(self):
         self.assertIn(f'AUDIENCE = "{collecting._AUDIENCE}"', self.read("supabase/functions/aia-collect/github.js"))
-        screen = re.search(r"DEFAULT_RULES = \{(.+?)\}", self.read("public/storage.js")).group(1)
+        screen = re.search(r"DEFAULT_RULES = \{(.+?)\}", self.read("public/signals.js")).group(1)
         self.assertEqual(parse_rules(dict(re.findall(r'(\w+): "(.*?)"', screen))), DEFAULT_RULES)
         address = re.search(r'SUPABASE_URL = "(.+?)"', self.read("public/config.js")).group(1)
         self.assertIn(f"connect-src 'self' {address};", self.read("public/index.html"))

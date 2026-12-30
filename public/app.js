@@ -32,6 +32,8 @@ function show() {
   scrollTo(0, 0);
 }
 
+// 알림을 누르면 서비스 워커(sw.js)가 열 화면을 알려준다.
+navigator.serviceWorker?.addEventListener("message", ({ data }) => (location.hash = `#/${data.path}`));
 search.append(searchBox());
 addEventListener("hashchange", show);
 addEventListener(SESSION_EVENT, show);

@@ -254,6 +254,11 @@ details[open] summary { margin-bottom: 8px; }
 .panel-title { fill: var(--text-soft); font-size: 12px; font-weight: 600; }
 .tick--date, .column-value { text-anchor: middle; }
 .guide { stroke: var(--caution); stroke-dasharray: 4 4; }
+.guide-text { font-size: 11px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+.guide--support { stroke: var(--main); }
+.guide-text.guide--support { fill: var(--main); stroke: var(--surface); }
+.guide--resistance { stroke: var(--second); }
+.guide-text.guide--resistance { fill: var(--second); stroke: var(--surface); }
 .cursor { stroke: var(--text-muted); visibility: hidden; }
 .cursor--on { visibility: visible; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }

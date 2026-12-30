@@ -1,12 +1,13 @@
 /** 종목 화면: 가격과 지표, 재무제표. 백테스트와 거래 미리보기는 다른 탭이다. */
 
 import { loadAnalysts, loadChart, loadFinancials, loadNews, loadProfile } from "../api.js";
-import { bars, candles, columns, layers, line, timeChart } from "../chart.js";
-import { articleList, card, choices, el, partialNotice, pending, staleNotice, table, termLabel, tile } from "../dom.js";
+import { bars, candles, columns, layers, line, namedGuides, timeChart } from "../chart.js";
+import { articleList, card, choices, el, help, partialNotice, pending, staleNotice, table, termLabel, tile } from "../dom.js";
 import { amount, axisPrice, change, count, dateRange, direction, number, percent, price, shortAmount, times } from "../format.js";
 import { industryName } from "../industries.js";
 import { DEFAULT_WINDOW, OPINION_WINDOWS } from "../stocks.js";
 import { rememberStock } from "../storage.js";
+import { supportLines } from "../supports.js";
 import { backtestView } from "./backtest.js";
 import { favoriteButton } from "./favorites.js";
 import { tradeView } from "./portfolio.js";
@@ -78,9 +79,43 @@ function overview(symbol, chart, profile) {
 
 function priceSection(data) {
   const slot = el("div");
-  const show = (days) => slot.replaceChildren(...priceChart(slice(data, days)));
-  show(DEFAULT_RANGE);
-  return [choices("기간", RANGES, DEFAULT_RANGE, show), slot, recentTable(slice(data, RECENT_DAYS))];
+  const lines = supportLines(data);
+  let days = DEFAULT_RANGE;
+  let isShown = true;
+  const draw = () => slot.replaceChildren(...priceChart(slice(data, days), isShown ? lines : []));
+  const toggle = (event) => {
+    isShown = event.currentTarget.checked;
+    draw();
+  };
+  draw();
+  return [
+    el(
+      "div",
+      { class: "rules" },
+      choices("기간", RANGES, days, (value) => {
+        days = value;
+        draw();
+      }),
+      el(
+        "span",
+        { class: "term" },
+        el("label", { class: "check" }, el("input", { type: "checkbox", checked: true, onchange: toggle }), "지지선과 저항선"),
+        help("지지선과 저항선"),
+      ),
+    ),
+    slot,
+    supportNote(lines, data),
+    recentTable(slice(data, RECENT_DAYS)),
+  ];
+}
+
+const lineName = ({ isSupport }) => (isSupport ? "지지선" : "저항선");
+
+/** 고른 기간의 차트에 보이지 않는 선도 있으므로 가격을 글로도 적는다. */
+function supportNote(lines, { close, currency }) {
+  if (!lines.length) return el("p", { class: "note" }, "최근 1년에 여러 번 방향을 바꾼 가격대가 없어 지지선과 저항선을 찾지 못했습니다.");
+  const describe = (line) => `${lineName(line)} ${price(line.price, currency)} (${change(line.price / close.at(-1) - 1)}, ${line.touches}번)`;
+  return el("p", { class: "note" }, `${lines.map(describe).join(" · ")}. 괄호는 지금 가격과의 차이와 최근 1년에 방향을 바꾼 횟수입니다.`);
 }
 
 function slice(data, days) {
@@ -88,12 +123,17 @@ function slice(data, days) {
   return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, Array.isArray(value) ? value.slice(from) : value]));
 }
 
-function priceChart(data) {
+function priceChart(data, lines) {
   const { currency } = data;
   const readout = el("dl", { class: "readout" });
   const averages = [["ma20", "20일선"], ["ma60", "60일선"], ["ma120", "120일선"]];
   const item = (name, value, key) => el("div", {}, el("dt", {}, key && el("i", { class: `key key--${key}` }), name), el("dd", {}, value));
 
+  // 멀리 있는 선까지 넣으면 가격이 납작해지므로, 이 기간의 가격 범위에 든 선만 그린다.
+  const [lowest, highest] = [Math.min(...data.low), Math.max(...data.high)];
+  const drawn = lines
+    .filter((line) => line.price >= lowest && line.price <= highest)
+    .map((line) => ({ value: line.price, text: `${lineName(line)} ${axisPrice(line.price, currency)}`, className: line.isSupport ? "guide--support" : "guide--resistance" }));
   const chart = timeChart({
     dates: data.dates,
     label: `${data.dates[0]}부터 ${data.dates.at(-1)}까지의 가격과 거래량, RSI, MACD. 방향키로 날짜를 옮길 수 있습니다.`,
@@ -102,7 +142,7 @@ function priceChart(data) {
         height: 260,
         values: [data.high, data.low, ...averages.map(([key]) => data[key])],
         format: (value) => axisPrice(value, currency),
-        draw: layers(candles(data), ...averages.map(([key]) => line(data[key], `line--${key}`))),
+        draw: layers(namedGuides(drawn, data.dates.length), candles(data), ...averages.map(([key]) => line(data[key], `line--${key}`))),
       },
       { title: "거래량", height: 56, values: [data.volume], includeZero: true, format: shortCount, draw: bars(data.volume, "volume") },
       { title: "RSI", height: 80, range: [0, 100], ticks: [30, 70], format: count, draw: line(data.rsi, "line--main") },

@@ -63,13 +63,17 @@ public/
 ├─ app.js, views/           화면 (home, favorites, market, search, stock, stocks, outlook, filters, gold, levels, backtest, portfolio, login)
 ├─ api.js                   데이터를 받는 곳. PC와 휴대폰의 차이는 여기에만 둔다
 ├─ supabase.js, config.js   로그인과 접속 정보
+├─ pia.js                   PIA의 테이블을 읽는 방법. 알림 함수와 함께 쓴다
+├─ signals.js               보유 종목을 팔 때인지 판단. 알림 함수와 함께 쓴다
+├─ notifications.js, sw.js  휴대폰 알림의 구독과 표시
+├─ supports.js              지지선과 저항선
 ├─ portfolio.js, decimal.js 잔고의 비중, 베타, 변동성, 거래 미리보기 계산
 ├─ stocks.js, industries.js 종목 목록의 거르기와 정렬, 산업별 중앙값, 산업 이름의 번역
 ├─ chart.js                 SVG 차트
 └─ dom.js, format.js, glossary.js, storage.js, errors.js
 supabase/
 ├─ schema.sql               테이블과 접근 정책
-└─ functions/               aia-collect, aia-stock
+└─ functions/               aia-collect, aia-stock, aia-notify
 ```
 
 새 전략은 `strategies.py`에 신호 함수를 쓰고 `STRATEGIES`에 더하면 화면에 나타난다. 미래의 정보를 쓰지 않는지는 `tests/test_strategies.py`가 모든 전략에 대해 자동으로 확인한다.
@@ -113,11 +117,26 @@ supabase/
 
 ## 포트폴리오
 
-- 로그인한 브라우저가 PIA의 `pia_investments`(액티브), `pia_accounts`, `pia_holdings`를 직접 읽는다. 읽기만 하며, 본인의 행만 오는 것은 PIA의 RLS 정책이 지킨다. 환율은 PIA의 함수 `pia-quotes`에서 받는다. PIA가 이것들의 이름이나 열을 바꾸면 `public/api.js`의 `loadPortfolio`를 고친다.
+- 로그인한 브라우저가 PIA의 `pia_investments`(액티브), `pia_accounts`, `pia_holdings`, `pia_transactions`를 직접 읽는다. 읽기만 하며, 본인의 행만 오는 것은 PIA의 RLS 정책이 지킨다. 환율은 PIA의 함수 `pia-quotes`에서 받는다. PIA가 이것들의 이름이나 열을 바꾸면 `public/pia.js`를 고친다.
 - 잔고를 PC의 프로그램이나 수집 작업에 보내지 않는다. 수집 기록은 공개되어 있어 보유 종목이 드러나기 때문이다. 그래서 이 계산만은 화면(`portfolio.js`)이 하고, 종목별 산업, 베타, 종가는 종목 화면과 같은 곳에서 받는다.
 - 금액은 십진수(`decimal.js`)로 계산한다. 평가액을 모르는 자산이 하나라도 있으면 합계와 비중도 모르는 것으로 둔다.
 - 베타는 현금을 0으로 둔 가중 평균이다. 변동성은 지금의 비중을 최근 52주의 주간 수익률에 적용한 표준편차를 1년으로 환산한 값이고, 환율 변동은 빠져 있다. 자료가 없는 종목이 있으면 계산하지 않고 이름을 알린다.
 - 거래 미리보기는 수수료와 세금을 빼지 않으며 주문을 내지 않는다.
+- 산 날은 지금의 수량에서 매매 내역을 거꾸로 되돌려 0이 되는 날로 정한다. 내역이 모자라거나 맞지 않으면 모르는 것으로 둔다.
+
+## 휴대폰 알림
+
+- `pg_cron`이 한국 시간 평일 16시 30분과 화~토요일 7시 30분에 `aia-notify`를 부른다. 함수가 PIA의 잔고를 읽고, 확정된 종가로 손절 기준과 최대 보유 기간을 확인해 웹 푸시를 보낸다. 주문은 내지 않는다.
+- 판단은 화면과 같은 `public/signals.js`를 쓴다. 기준은 백테스트의 기본값(`engine/backtest.py`의 `DEFAULT_RULES`)이고, 두 값이 같은지 테스트로 확인한다. 백테스트 화면에서 바꾼 조건은 그 브라우저에만 있으므로 알림에 쓰지 않는다.
+- `aia-notify`는 `public/`과 다른 함수 폴더의 파일을 불러온다. 배포할 때 함께 올라가므로, `public/`의 `signals.js`, `portfolio.js`, `pia.js`, `decimal.js`를 고치면 `aia-notify`도 다시 배포한다.
+- 같은 이유는 한 번만 알린다(`aia_alerts.notified`). 손절은 매입 가격을 회복한 뒤에만 다시 알린다. 한 기기에도 보내지 못했으면 다음 확인 때 다시 보낸다.
+- 종가, 환율, 매입 금액 중 모르는 것이 있으면 손절 기준을 판단하지 않고, 그 종목의 이름을 화면에 적는다.
+- 서명 키와 예약 작업의 비밀 값은 `aia_notify_settings`에 있고 서버 함수만 읽는다. PIA의 매매 내역은 필요한 열만 주는 `aia_trades`로 읽는다. 함수의 기록에 보유 종목을 남기지 않는다.
+
+## 지지선과 저항선
+
+- `public/supports.js`가 화면이 받은 일봉으로 계산한다. 휴대폰에서 본 종목 어디에나 배포 없이 나오게 하려고, 화면이 계산하지 않는다는 원칙의 예외로 둔다.
+- 최근 1년에서 앞뒤 5일 중 가장 높은 고가와 가장 낮은 저가를 모으고, 하루 평균 변동 폭 안에 든 것끼리 묶는다. 두 번 이상 나온 가격만 지금 가격의 위아래로 두 개씩 보여준다.
 
 ## 백테스트
 

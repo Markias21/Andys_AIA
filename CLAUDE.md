@@ -56,10 +56,10 @@
 자세한 설계는 ARCHITECTURE.md, 결정한 이유는 Decisions.md에 있다. 작업 전에 관련된 부분만 찾아서 읽는다.
 
 - `engine/`: Python 프로그램. 데이터 수집, 지표, 전략, 백테스트, 로컬 서버를 맡는다. `python -m engine`으로 실행한다.
-- `public/`: 화면. 빌드 도구 없는 바닐라 JS이며, 잔고로 하는 계산(`portfolio.js`) 외에는 계산하지 않는다. PC의 프로그램과 GitHub Pages(휴대폰)가 같은 화면을 보낸다.
-- `supabase/`: 테이블과 Edge Function. `aia-collect`는 GitHub Actions가 모은 결과를 저장하고, `aia-stock`은 접속할 때 종목을 바로 조회한다.
+- `public/`: 화면. 빌드 도구 없는 바닐라 JS이며, 잔고로 하는 계산(`portfolio.js`) 와 지지선·저항선(`supports.js`) 외에는 계산하지 않는다. PC의 프로그램과 GitHub Pages(휴대폰)가 같은 화면을 보낸다.
+- `supabase/`: 테이블과 Edge Function. `aia-collect`는 GitHub Actions가 모은 결과를 저장하고, `aia-stock`은 접속할 때 종목을 바로 조회하며, `aia-notify`는 팔 때가 된 보유 종목을 휴대폰으로 알린다.
 - 한국과 미국의 주식과 ETF를 일봉으로 다룬다. 장 마감 후 확정된 값만 사용한다.
-- 만드는 순서: 종목 화면과 백테스트(완료) → 시장 지표(완료) → 휴대폰에서 보기와 즐겨찾기(완료) → 포트폴리오(완료) → AI, 알림 → 주문은 마지막.
+- 만드는 순서: 종목 화면과 백테스트(완료) → 시장 지표(완료) → 휴대폰에서 보기와 즐겨찾기(완료) → 포트폴리오(완료) → 손절 알림(완료) → AI, 매수 알림 → 주문은 마지막.
 - 휴대폰에서도 볼 수 있게 한다. PFmanager, PIA, QIP3와 같은 Supabase 프로젝트를 쓰고, 이 앱이 만드는 테이블과 SQL 함수에는 `aia_`, Edge Function에는 `aia-`를 붙인다. 다른 앱의 것은 건드리지 않는다.
 - 외부 응답의 모양을 아는 코드는 `engine/sources/`와 `supabase/functions/aia-stock/`에만, 수수료와 세율은 `engine/costs.py`에만 둔다.
 

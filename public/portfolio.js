@@ -26,10 +26,10 @@ export const isSameStock = ({ code, currency }, symbol) =>
 
 /**
  * PIA 의 행으로 액티브 투자의 현황을 만든다. 여러 계좌의 같은 종목은 합친다. 액티브 투자에 등록한 계좌가 없으면 null.
- * @param {{accounts: object[], holdings: object[]}} rows 액티브 투자의 계좌와 자산. 숫자는 십진 문자열이다
+ * @param {{accounts: object[], holdings: object[], trades: object[]}} rows 액티브 투자의 계좌, 자산, 매매 내역(최근 것부터). 숫자는 십진 문자열이다
  * @param {Map<string, import("./decimal.js").Dec>} rates 통화 1단위당 원화
  */
-export function buildPortfolio({ accounts, holdings }, rates) {
+export function buildPortfolio({ accounts, holdings, trades }, rates) {
   if (!accounts.length) return null;
   const owned = holdings.map((row) => ({ ...row, quantity: dec(row.quantity) })).filter(({ quantity }) => compare(quantity, ZERO) > 0);
   const valueOf = ({ quantity, price, currency }) => (rates.has(currency) ? multiply(multiply(quantity, price), rates.get(currency)) : null);
@@ -42,12 +42,14 @@ export function buildPortfolio({ accounts, holdings }, rates) {
   const stocks = [...groups.values()].map((rows) => {
     const [{ name, symbol: code, currency, price }] = rows;
     const costs = rows.map(({ average_cost: cost, quantity }) => (cost === null ? null : multiply(cost, quantity)));
+    const quantity = sum(rows.map((row) => row.quantity));
     return {
       name,
       code,
       currency,
       price: dec(price),
-      quantity: sum(rows.map(({ quantity }) => quantity)),
+      quantity,
+      startedOn: startOf(trades.filter((row) => row.currency === currency && code !== "" && usSymbol(row.symbol) === usSymbol(code)), quantity),
       value: total(rows.map(valueOf)),
       cost: total(costs),
     };
@@ -66,6 +68,21 @@ export function buildPortfolio({ accounts, holdings }, rates) {
     syncedAt: oldest(accounts.map(({ synced_at: at }) => at)),
     pricedAt: oldest(owned.map(({ price_updated_at: at }) => at)),
   };
+}
+
+/**
+ * 지금 가진 주식을 처음 산 날. 지금의 수량에서 매매를 거꾸로 되돌려 0이 되는 날을 찾는다.
+ * 매매 내역이 모자라거나 잔고와 맞지 않으면 null.
+ */
+function startOf(trades, quantity) {
+  let left = quantity;
+  for (const { flow, date, traded_on: tradedOn, quantity: amount } of trades) {
+    left = flow === "buy" ? subtract(left, amount) : add(left, amount);
+    const order = compare(left, ZERO);
+    if (order === 0) return tradedOn ?? date;
+    if (order < 0) return null;
+  }
+  return null;
 }
 
 const total = (values) => (values.includes(null) ? null : sum(values));

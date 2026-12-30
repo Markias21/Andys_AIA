@@ -1,12 +1,11 @@
 /** 이 브라우저에 남겨 두는 값: 최근 본 종목과 백테스트의 파는 조건. */
 
+import { DEFAULT_RULES } from "./signals.js";
+
 const RECENT_KEY = "aia.recent";
 const RULES_KEY = "aia.exit-rules";
 const ASSETS_KEY = "aia.active-assets";
 const RECENT_LIMIT = 12;
-
-// engine/backtest.py 의 DEFAULT_RULES 와 같다.
-const DEFAULT_RULES = { stop_loss: "15", take_profit: "", max_days: "63" };
 
 export const recentStocks = () => read(RECENT_KEY, []);
 

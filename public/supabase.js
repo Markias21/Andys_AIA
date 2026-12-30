@@ -82,8 +82,8 @@ export const remove = (table, query) => rest("DELETE", table, query);
 /** 이미 있는 행이면 그대로 둔다. */
 export const insert = (table, row) => rest("POST", table, {}, row);
 
-export async function callFunction(name, query) {
-  return send(`/functions/v1/${name}?${new URLSearchParams(query)}`, { token: await accessToken() });
+export async function callFunction(name, query = {}, method = "GET") {
+  return send(`/functions/v1/${name}?${new URLSearchParams(query)}`, { method, token: await accessToken() });
 }
 
 async function rest(method, table, query, body) {

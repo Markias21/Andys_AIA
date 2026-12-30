@@ -131,6 +131,15 @@ export function guides(values, length) {
     values.map((value) => svg("line", { class: "guide", x1: 0, x2: x(length - 1) + step / 2, y1: y(value), y2: y(value) }));
 }
 
+/** 이름을 붙인 가로선들. [{value, text, className}] */
+export function namedGuides(lines, length) {
+  return ({ x, y, step }) =>
+    lines.map(({ value, text, className }) => [
+      svg("line", { class: `guide ${className}`, x1: 0, x2: x(length - 1) + step / 2, y1: y(value), y2: y(value) }),
+      svg("text", { class: `guide-text ${className}`, x: 2, y: y(value) - 4 }, text),
+    ]);
+}
+
 export function candles({ open, high, low, close }) {
   if (close.length > MAX_CANDLES) return line(close, "line--price");
   return ({ x, y, step }) => {
