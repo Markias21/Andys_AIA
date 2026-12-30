@@ -39,6 +39,13 @@ export function messageOf(alerts, syncedAt, now = Date.now()) {
 
 const describe = (reason, { profit, heldDays, date }) => (reason === "stop_loss" ? `${(profit * 100).toFixed(1)}% (${date} 종가)` : `${heldDays}거래일째 보유`);
 
+/** 새로 사고판 종목의 이유를 적으라는 알림. */
+export function reminderOf(trades) {
+  const lines = trades.slice(0, MAX_ITEMS).map(({ name, day, flow }) => `${name}: ${day} ${flow === "buy" ? "매수" : "매도"}`);
+  const rest = trades.length - lines.length;
+  return { title: "사고판 이유를 적어 주세요", body: [...lines, rest > 0 && `외 ${rest}건`].filter(Boolean).join("\n"), path: "journal" };
+}
+
 /** PC 실행기가 하루 넘게 꺼져 있었다면 이미 판 종목일 수 있다. */
 function oldBalance(syncedAt, now) {
   if (syncedAt === null || now - Date.parse(syncedAt) <= DAY_MS) return null;

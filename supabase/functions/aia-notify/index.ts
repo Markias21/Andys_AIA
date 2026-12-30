@@ -1,5 +1,5 @@
 /**
- * 보유 종목이 손절 기준이나 최대 보유 기간에 닿으면 휴대폰으로 알린다. 주문은 내지 않는다.
+ * 보유 종목이 손절 기준이나 최대 보유 기간에 닿거나, 새로 사고판 이유를 적지 않았으면 휴대폰으로 알린다. 주문은 내지 않는다.
  *
  *   GET  (로그인한 사용자)   → { publicKey }  브라우저가 구독할 때 쓰는 공개 키
  *   POST (로그인한 사용자)   → { sent }       내 기기로 시험 알림을 보낸다
@@ -9,13 +9,14 @@
  * 누가 불렀는지는 여기서 확인한다. 보유 종목은 기록(log)에 남기지 않는다.
  */
 
-import { findSymbol, loadActiveRows } from "../../../public/pia.js";
+import { buildJournal, unexplained } from "../../../public/journal.js";
+import { findSymbol, loadActiveRows, loadBalances } from "../../../public/pia.js";
 import { buildPortfolio, ratesOf } from "../../../public/portfolio.js";
 import { signalOf } from "../../../public/signals.js";
 import { remove, rpc, select, update, upsert } from "../aia-collect/database.js";
 import { signedInUser } from "../aia-stock/session.js";
 import { chart, search, usdRate } from "../aia-stock/sources.js";
-import { messageOf, newAlerts } from "./notice.js";
+import { messageOf, newAlerts, reminderOf } from "./notice.js";
 import { buildPush, createSigningKey, isPushEndpoint, publicKeyOf } from "./webpush.js";
 
 const CORS = {
@@ -27,6 +28,8 @@ const CONTACT = "https://github.com/Markias21/Andys_AIA"; // 푸시 서비스가
 const PUSH_TIMEOUT_MS = 10_000;
 const GONE = new Set([404, 410]); // 사용자가 알림을 끄거나 앱을 지워 없어진 구독
 const TEST_MESSAGE = { title: "Andys AIA", body: "알림을 켰습니다. 팔 때가 된 종목이 있으면 이렇게 알려 드립니다.", path: "portfolio" };
+
+const REMIND_DAYS = 7; // 이보다 오래된 매매의 이유는 알리지 않는다
 
 type Row = any; // DB 에서 읽은 행
 
@@ -78,7 +81,7 @@ async function check(userId: string, devices: Row[], signingKey: object) {
   const [rows, dollar, [saved]] = await Promise.all([
     loadActiveRows(select, selectTrades, { user_id: `eq.${userId}` }),
     usdRate().catch(() => null), // 환율이 없으면 미국 종목만 확인하지 못한 것으로 둔다
-    select("aia_alerts", { select: "notified", user_id: `eq.${userId}` }),
+    select("aia_alerts", { select: "notified,reminded", user_id: `eq.${userId}` }),
   ]);
   const rates = ratesOf(dollar === null ? [] : [{ currency: "USD", price: String(dollar), unit: "1" }]);
   const portfolio = buildPortfolio(rows, rates);
@@ -90,14 +93,29 @@ async function check(userId: string, devices: Row[], signingKey: object) {
   const before = saved?.notified ?? {};
   const { alerts, notified } = newAlerts(items, before);
   const sent = alerts.length ? await push(devices, messageOf(alerts, portfolio!.syncedAt), signingKey) : 0;
+  const reminder = await remind(userId, rows, saved?.reminded ?? [], devices, signingKey);
   await upsert("aia_alerts", [{
     user_id: userId,
     checked_at: new Date().toISOString(),
     // 한 기기에도 보내지 못했으면 적지 않는다. 다음 확인 때 다시 보낸다.
     notified: alerts.length && !sent ? before : notified,
     unchecked: items.filter(({ signal }) => signal.profit === null).map(({ name }) => name),
+    reminded: reminder.reminded,
   }]);
-  return sent;
+  return sent + reminder.sent;
+}
+
+/** 매매마다 한 번만 알린다. */
+async function remind(userId: string, rows: Row, before: string[], devices: Row[], signingKey: object) {
+  const [balances, notes] = await Promise.all([
+    loadBalances(select, rows.accounts),
+    select("aia_trade_notes", { select: "stock,traded_on,flow,reasons", user_id: `eq.${userId}` }),
+  ]);
+  const waiting = unexplained(buildJournal({ ...rows, balances }, notes).episodes, REMIND_DAYS);
+  const added = waiting.filter(({ id }: Row) => !before.includes(id));
+  const sent = added.length ? await push(devices, reminderOf(added), signingKey) : 0;
+  const known = sent ? [...before, ...added.map(({ id }: Row) => id)] : before;
+  return { sent, reminded: known.filter((key) => waiting.some(({ id }: Row) => id === key)) };
 }
 
 async function loadBars(stock: Row) {

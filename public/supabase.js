@@ -81,29 +81,42 @@ export const select = (table, query) => rest("GET", table, query);
 export const remove = (table, query) => rest("DELETE", table, query);
 /** 이미 있는 행이면 그대로 둔다. */
 export const insert = (table, row) => rest("POST", table, {}, row);
+/** 이미 있는 행이면 고친다. */
+export const upsert = (table, row) => rest("POST", table, {}, row, "merge-duplicates");
+
+const PAGE_ROWS = 1000; // Supabase 가 한 번에 주는 최대 행 수
+
+export async function selectAll(table, query) {
+  const rows = [];
+  for (;;) {
+    const page = await select(table, { ...query, limit: String(PAGE_ROWS), offset: String(rows.length) });
+    rows.push(...page);
+    if (page.length < PAGE_ROWS) return rows;
+  }
+}
 
 export async function callFunction(name, query = {}, method = "GET") {
   return send(`/functions/v1/${name}?${new URLSearchParams(query)}`, { method, token: await accessToken() });
 }
 
-async function rest(method, table, query, body) {
+async function rest(method, table, query, body, onConflict) {
   const path = `/rest/v1/${table}?${new URLSearchParams(query)}`;
   const token = await accessToken();
   for (const delay of EARLY_TOKEN_DELAYS_MS) {
     try {
-      return await send(path, { method, token, body });
+      return await send(path, { method, token, body, onConflict });
     } catch (failure) {
       if (failure.code !== EARLY_TOKEN) throw failure;
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
-  return send(path, { method, token, body });
+  return send(path, { method, token, body, onConflict });
 }
 
-async function send(path, { method = "GET", token, body }) {
+async function send(path, { method = "GET", token, body, onConflict = "ignore-duplicates" }) {
   const headers = { apikey: SUPABASE_KEY };
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (body) Object.assign(headers, { "Content-Type": "application/json", Prefer: "resolution=ignore-duplicates" });
+  if (body) Object.assign(headers, { "Content-Type": "application/json", Prefer: `resolution=${onConflict}` });
   let response;
   try {
     response = await fetch(SUPABASE_URL + path, { method, headers, body: body && JSON.stringify(body) });

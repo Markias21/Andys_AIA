@@ -225,6 +225,26 @@ summary { cursor: pointer; color: var(--text-soft); font-size: 14px; }
 a.warning { display: block; }
 details[open] summary { margin-bottom: 8px; }
 
+/* 매매 기록 */
+.episode { border-bottom: 1px solid var(--border); }
+.episode summary { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; color: var(--text); }
+.episode summary small { display: block; font-weight: 400; }
+.episode__name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.episode__result { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.trade { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 10px 12px; border-left: 2px solid var(--border); font-size: 14px; }
+.trade + .trade { margin-top: 8px; }
+.trade__buy { color: var(--up); }
+.trade__sell { color: var(--down); }
+.trade__note { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; white-space: pre-line; }
+.trade__note .level { margin-right: 4px; }
+.trade__edit { align-self: flex-start; padding: 4px 0; }
+.note-form { display: flex; flex-direction: column; gap: 10px; }
+.note-form__reasons { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.note-form textarea {
+  width: 100%; padding: 8px 12px; resize: vertical;
+  background: var(--sunken); color: inherit; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 16px;
+}
+
 /* 시장 지표 */
 .groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .market { font-size: 13px; }
@@ -300,6 +320,7 @@ details[open] summary { margin-bottom: 8px; }
 @media (max-width: 560px) {
   .topbar { flex-wrap: wrap; justify-content: space-between; padding: 10px 14px; gap: 10px 12px; }
   .topbar__search { order: 1; flex-basis: 100%; max-width: none; }
+  .topbar__menu { gap: 12px; font-size: 14px; }
   .card { padding: 14px; }
   .tile__value { font-size: 16px; }
   .listing th, .listing td { padding: 8px 5px; font-size: 13px; }

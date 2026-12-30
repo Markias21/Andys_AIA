@@ -7,9 +7,10 @@
 
 import { isLocal } from "./config.js";
 import { ApiError } from "./errors.js";
-import { anyOf, findSymbol, loadActiveRows, TRADES_QUERY } from "./pia.js";
+import { buildJournal } from "./journal.js";
+import { anyOf, findSymbol, loadActiveRows, loadBalances, TRADES_QUERY } from "./pia.js";
 import { buildPortfolio, ratesOf, WON } from "./portfolio.js";
-import { callFunction, insert, remove, select } from "./supabase.js";
+import { callFunction, insert, remove, select, selectAll, upsert } from "./supabase.js";
 
 // 금요일 마감 뒤에 모은 결과는 월요일 마감까지 새 값이 없다. 이보다 오래되면 수집이 멈춘 것이다.
 const FRESH_MS = 76 * 60 * 60 * 1000;
@@ -112,13 +113,15 @@ export async function loadFavorites() {
  * 잔고는 이 브라우저에서만 쓰고, PC 의 프로그램이나 수집 작업에는 보내지 않는다.
  */
 export async function loadPortfolio() {
-  const rows = await loadActiveRows(select, (accounts) => select("pia_transactions", { ...TRADES_QUERY, account_id: anyOf(accounts) }));
+  const rows = await loadActiveRows(select, selectTrades);
   const currencies = [...new Set([...rows.holdings.map(({ currency }) => currency), "USD"])].filter((currency) => currency !== WON);
   // 환율을 받지 못하면 그 통화의 평가액만 모르는 것으로 둔다.
   const found = await callFunction("pia-quotes", { rates: currencies.join(",") }).catch(() => ({ rates: [] }));
   const rates = ratesOf(found.rates);
   return { portfolio: buildPortfolio(rows, rates), rates };
 }
+
+const selectTrades = (accounts) => selectAll("pia_transactions", { ...TRADES_QUERY, account_id: anyOf(accounts) });
 
 /** 보유 종목의 산업, 베타, 종가. 금현물처럼 이 앱이 다루지 않거나 받지 못한 종목은 null 이다. */
 export const loadDetail = (stock) =>
@@ -131,6 +134,39 @@ export const loadDetail = (stock) =>
 
 /** 알림 함수(aia-notify)가 마지막으로 확인한 때와 확인하지 못한 종목. 확인한 적이 없으면 undefined. */
 export const loadAlertStatus = async () => (await select("aia_alerts", { select: "checked_at,unchecked" }))[0];
+
+/* ── 매매 기록 ──────────────────────────────────────────────── */
+
+const NOTES = "aia_trade_notes";
+const NOT_FOUND = 404;
+const INDEXES = { KRW: { key: "kospi", name: "코스피" }, USD: { key: "sp500", name: "S&P 500" } };
+
+/**
+ * 계좌의 매매 내역으로 만든 기록과 비교할 지수.
+ * @returns {Promise<{journal: object, indexes: Map<string, object>, canWrite: boolean, hasAccounts: boolean}>}
+ *   canWrite 는 이유를 저장할 테이블이 있는지
+ */
+export async function loadJournal() {
+  const [rows, notes, ...series] = await Promise.all([
+    loadActiveRows(select, selectTrades),
+    selectAll(NOTES, { select: "stock,traded_on,flow,reasons,memo,follow_up", order: "traded_on,stock,flow" }).catch((failure) => {
+      if (failure.status === NOT_FOUND) return null;
+      throw failure;
+    }),
+    // 지수를 받지 못하면 비교만 비워 둔다.
+    ...Object.values(INDEXES).map(({ key }) => keep(`series-${key}`, () => loadMarketSeries(key)).catch(() => null)),
+  ]);
+  const balances = await loadBalances(select, rows.accounts);
+  return {
+    journal: buildJournal({ ...rows, balances }, notes ?? []),
+    indexes: new Map(Object.entries(INDEXES).map(([currency, { name }], order) => [currency, { name, series: series[order] }])),
+    canWrite: notes !== null,
+    hasAccounts: rows.accounts.length > 0,
+  };
+}
+
+export const saveNote = (note) => upsert(NOTES, { ...note, updated_at: new Date().toISOString() });
+export const removeNote = ({ stock, traded_on, flow }) => remove(NOTES, { stock: `eq.${stock}`, traded_on: `eq.${traded_on}`, flow: `eq.${flow}` });
 
 /* ── 받는 곳 ────────────────────────────────────────────────── */
 

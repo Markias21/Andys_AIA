@@ -5,6 +5,7 @@ import { isSignedIn, SESSION_EVENT } from "./supabase.js";
 import { goldView } from "./views/gold.js";
 import { homeView } from "./views/home.js";
 import { loginView } from "./views/login.js";
+import { journalView } from "./views/journal.js";
 import { indicatorView } from "./views/market.js";
 import { outlookView } from "./views/outlook.js";
 import { portfolioView } from "./views/portfolio.js";
@@ -26,6 +27,7 @@ function show() {
   else if (page === "stocks") view.replaceChildren(stocksView(key, tab));
   else if (page === "outlook") view.replaceChildren(outlookView(key, tab));
   else if (page === "portfolio") view.replaceChildren(portfolioView());
+  else if (page === "journal") view.replaceChildren(journalView());
   else if (page === "market" && key === "gold_premium") view.replaceChildren(goldView());
   else if (page === "market" && key) view.replaceChildren(indicatorView(key));
   else view.replaceChildren(homeView());

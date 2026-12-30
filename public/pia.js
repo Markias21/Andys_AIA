@@ -8,7 +8,7 @@ export const anyOf = (rows) => `in.(${rows.map(({ id }) => id).join(",")})`;
 
 /** 매매 내역을 최근 것부터. supabase/schema.sql 의 aia_trades 와 같은 열을 준다. */
 export const TRADES_QUERY = {
-  select: "currency,symbol,flow,date,traded_on,quantity::text",
+  select: "account_id,currency,symbol,name,flow,date,traded_on,quantity::text,amount::text",
   flow: "in.(buy,sell)",
   quantity: "not.is.null",
   order: "date.desc,number.desc,id.desc",
@@ -33,6 +33,16 @@ export async function loadActiveRows(select, selectTrades, owner = {}) {
     selectTrades(accounts),
   ]);
   return { accounts, holdings, trades };
+}
+
+const BALANCE_DAYS = 30; // 결제되지 않은 매매를 찾을 만큼만 읽는다
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 최근의 날짜별로 확정된 잔고 [[통화, 종목 코드, 수량], …]. */
+export async function loadBalances(select, accounts) {
+  if (!accounts.length) return [];
+  const from = new Date(Date.now() - BALANCE_DAYS * DAY_MS).toISOString().slice(0, 10);
+  return select("pia_daily_snapshots", { select: "account_id,date,balance", account_id: anyOf(accounts), date: `gte.${from}`, balance: "not.is.null" });
 }
 
 /** PIA 의 종목을 이 앱의 종목 코드로 바꾼다. 금현물처럼 다루지 않는 종목은 null. */
